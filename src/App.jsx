@@ -8,6 +8,7 @@ export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const isQuoteView = location.pathname.startsWith("/cotizacion/");
+  const isEditing = location.pathname.startsWith("/editar/");
 
   return (
     <div
@@ -31,33 +32,40 @@ export default function App() {
                 HOMYNEST
               </div>
               <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: "-0.03em", color: P.text, fontFamily: fontHeading }}>
-                {location.pathname === "/cotizaciones" ? "Cotizaciones" : "Calculadora"}
+                {location.pathname === "/cotizaciones" ? "Cotizaciones" : isEditing ? "Editar borrador" : "Calculadora"}
               </h1>
             </div>
-            <button
-              onClick={() => navigate(location.pathname === "/cotizaciones" ? "/" : "/cotizaciones")}
-              style={{
-                background: P.card,
-                border: `1px solid ${P.border}`,
-                color: P.primaryDark,
-                padding: "8px 14px",
-                borderRadius: 8,
-                cursor: "pointer",
-                fontSize: 13,
-                fontFamily: font,
-                fontWeight: 600,
-                boxShadow: P.shadow,
-                transition: "all .15s ease",
-              }}
-            >
-              {location.pathname === "/cotizaciones" ? "Calculadora" : "Mis cotizaciones"}
-            </button>
+            <div style={{ display: "flex", gap: 8 }}>
+              {isEditing && (
+                <button
+                  onClick={() => navigate("/cotizaciones")}
+                  style={{
+                    background: P.card, border: `1px solid ${P.border}`, color: P.primaryDark,
+                    padding: "8px 14px", borderRadius: 8, cursor: "pointer", fontSize: 13,
+                    fontFamily: font, fontWeight: 600, boxShadow: P.shadow, transition: "all .15s ease",
+                  }}
+                >
+                  Volver
+                </button>
+              )}
+              <button
+                onClick={() => navigate(location.pathname === "/cotizaciones" ? "/" : "/cotizaciones")}
+                style={{
+                  background: P.card, border: `1px solid ${P.border}`, color: P.primaryDark,
+                  padding: "8px 14px", borderRadius: 8, cursor: "pointer", fontSize: 13,
+                  fontFamily: font, fontWeight: 600, boxShadow: P.shadow, transition: "all .15s ease",
+                }}
+              >
+                {location.pathname === "/cotizaciones" ? "Calculadora" : "Mis cotizaciones"}
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       <Routes>
         <Route path="/" element={<CalculatorPage />} />
+        <Route path="/editar/:id" element={<CalculatorPage />} />
         <Route path="/cotizaciones" element={<QuotesList />} />
         <Route path="/cotizacion/:id" element={<QuoteView />} />
       </Routes>

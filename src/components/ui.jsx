@@ -274,13 +274,21 @@ export function HomyNestLogo({ color = "#A67C52", size = 38 }) {
   );
 }
 
-export function SaveQuoteModal({ open, onClose, onSave, saving }) {
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
-  const [notes, setNotes] = useState("");
+export function SaveQuoteModal({ open, onClose, onSave, saving, draft, defaultClient }) {
+  const [name, setName] = useState(defaultClient?.name || "");
+  const [phone, setPhone] = useState(defaultClient?.phone || "");
+  const [email, setEmail] = useState(defaultClient?.email || "");
+  const [notes, setNotes] = useState(defaultClient?.notes || "");
+  useEffect(() => {
+    if (open && defaultClient) {
+      setName(defaultClient.name || "");
+      setPhone(defaultClient.phone || "");
+      setEmail(defaultClient.email || "");
+      setNotes(defaultClient.notes || "");
+    }
+  }, [open, defaultClient]);
   if (!open) return null;
-  const canSave = name.trim().length > 0;
+  const canSave = draft || name.trim().length > 0;
   return (
     <div
       style={{
@@ -298,9 +306,13 @@ export function SaveQuoteModal({ open, onClose, onSave, saving }) {
         }}
       >
         <div style={{ width: 36, height: 4, background: P.border, borderRadius: 2, margin: "0 auto 16px" }} />
-        <h2 style={{ fontSize: 18, fontWeight: 700, color: P.text, fontFamily: fontHeading, margin: "0 0 4px" }}>Nueva cotizacion</h2>
-        <p style={{ fontSize: 13, color: P.textMuted, fontFamily: font, marginBottom: 20 }}>Guarda esta configuracion para el cliente</p>
-        <TextInput label="Nombre del cliente" value={name} onChange={setName} placeholder="Ej: Juan Perez" />
+        <h2 style={{ fontSize: 18, fontWeight: 700, color: P.text, fontFamily: fontHeading, margin: "0 0 4px" }}>
+          {draft ? "Guardar borrador" : "Nueva cotizacion"}
+        </h2>
+        <p style={{ fontSize: 13, color: P.textMuted, fontFamily: font, marginBottom: 20 }}>
+          {draft ? "Guarda para seguir editando despues" : "Guarda esta configuracion para el cliente"}
+        </p>
+        <TextInput label={draft ? "Nombre o referencia (opcional)" : "Nombre del cliente"} value={name} onChange={setName} placeholder="Ej: Juan Perez" />
         <TextInput label="Telefono / WhatsApp (opcional)" value={phone} onChange={setPhone} placeholder="+56 9 ..." />
         <TextInput label="Email (opcional)" value={email} onChange={setEmail} placeholder="cliente@ejemplo.cl" />
         <div style={{ marginBottom: 16 }}>
@@ -330,10 +342,10 @@ export function SaveQuoteModal({ open, onClose, onSave, saving }) {
           <div style={{ flex: 1 }}>
             <button
               disabled={!canSave || saving}
-              onClick={() => onSave({ name, phone, email, notes })}
+              onClick={() => onSave({ name: name.trim() || "Sin nombre", phone, email, notes })}
               style={{
                 width: "100%", padding: "12px 18px",
-                background: !canSave || saving ? P.cardAlt : P.accent,
+                background: !canSave || saving ? P.cardAlt : draft ? "#92400E" : P.accent,
                 color: !canSave || saving ? P.textDim : "#FFFFFF",
                 border: "none", borderRadius: 8, fontFamily: font,
                 fontSize: 14, fontWeight: 700, cursor: !canSave || saving ? "not-allowed" : "pointer",
@@ -341,7 +353,7 @@ export function SaveQuoteModal({ open, onClose, onSave, saving }) {
                 transition: "all .15s ease",
               }}
             >
-              {saving ? "Guardando..." : "Guardar cotizacion"}
+              {saving ? "Guardando..." : draft ? "Guardar borrador" : "Guardar cotizacion"}
             </button>
           </div>
         </div>

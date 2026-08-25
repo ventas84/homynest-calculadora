@@ -15,7 +15,7 @@ export const storage = {
   save(quote) {
     try {
       localStorage.setItem(PREFIX + quote.id, JSON.stringify(quote));
-      sendToSheet(quote);
+      if (quote.status !== "borrador") sendToSheet(quote);
       return true;
     } catch (e) {
       console.error("storage.save:", e);

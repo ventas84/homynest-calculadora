@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import {
   C, PRESETS, EXTRAS, DEFAULT_TERMS, DEFAULT_TERMS_CASA,
   DEFAULT_HEADER_TEXT, DEFAULT_VALIDEZ, P, font, fontHeading, fmt, fmtNum, genId,
@@ -11,7 +11,7 @@ import {
 import { storage } from "../lib/storage";
 import { useUf } from "../lib/uf";
 
-function CalcModulos() {
+function CalcModulos({ editQuote }) {
   const navigate = useNavigate();
   const [activePreset, setActivePreset] = useState("m36");
   const [m3x6bc, setM3x6bc] = useState(1);
@@ -42,7 +42,35 @@ function CalcModulos() {
   const [precio, setPrecio] = useState(23500000);
   const [margenObj, setMargenObj] = useState(18);
   const [showModal, setShowModal] = useState(false);
+  const [showDraftModal, setShowDraftModal] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!editQuote || !editQuote.items) return;
+    const it = editQuote.items;
+    setActivePreset(editQuote.preset || null);
+    setM3x6bc(it.m3x6bc ?? 1); setM3x6b(it.m3x6b ?? 0); setM3x6v(it.m3x6v ?? 1);
+    setM35x7b(it.m35x7b ?? 0); setM35x7v(it.m35x7v ?? 0);
+    setCant50(it.cant50 ?? 0); setVal50(it.val50 ?? C.add50);
+    setInclEstruct(it.inclEstruct ?? false); setValEstruct(it.valEstruct ?? C.estructVent);
+    setInclCocina(it.inclCocina ?? true); setValCocina(it.valCocina ?? C.cocina);
+    setBanos(it.banos ?? 1); setValBano(it.valBano ?? C.bano);
+    setInclVent(it.inclVent ?? true); setValVent(it.valVent ?? C.vent36);
+    setInclHoja(it.inclHoja ?? true); setValHoja(it.valHoja ?? C.hoja);
+    setInclApoyos(it.inclApoyos ?? true); setValApoyo(it.valApoyo ?? C.apoyo);
+    setCantApoyos(it.cantApoyos ?? 2); setViaticos(it.viaticos ?? C.viaticos);
+    setPrecio(editQuote.totals?.precio ?? 23500000);
+    setSelectedComuna(editQuote.comuna || null);
+    if (editQuote.extras) {
+      setExtras(() => {
+        const base = EXTRAS.reduce((acc, ex) => ({ ...acc, [ex.id]: { on: false, qty: ex.defaultQty, price: ex.defaultPrice } }), {});
+        Object.entries(editQuote.extras).forEach(([id, val]) => {
+          if (base[id]) base[id] = { on: true, qty: val.qty, price: val.price };
+        });
+        return base;
+      });
+    }
+  }, [editQuote]);
 
   const toggleExtra = (id) => { setExtras((prev) => ({ ...prev, [id]: { ...prev[id], on: !prev[id].on } })); clearPreset(); };
   const setExtraQty = (id, qty) => setExtras((prev) => ({ ...prev, [id]: { ...prev[id], qty } }));
@@ -91,18 +119,19 @@ function CalcModulos() {
     return { costoMods, cAdd50, cEstruct, cCocina, cBanos, cVent, cHoja, cApoyos, cExtras, costoTotal, precioMinimo, transComuna, izajeComuna, totalLog, ganancia, margen, bajoMargen };
   }, [m3x6bc, m3x6b, m3x6v, m35x7b, m35x7v, cant50, val50, inclEstruct, valEstruct, inclCocina, valCocina, banos, valBano, inclVent, valVent, inclHoja, valHoja, inclApoyos, valApoyo, cantApoyos, viaticos, extras, selectedComuna, precio, margenObj]);
 
-  const handleSaveQuote = (clientInfo) => {
-    setSaving(true);
+  const buildQuote = (clientInfo, status) => {
     const preset = PRESETS.find((p) => p.id === activePreset);
-    const quote = {
-      id: genId(),
-      createdAt: Date.now(),
+    return {
+      id: editQuote?.id || genId(),
+      createdAt: editQuote?.createdAt || Date.now(),
+      updatedAt: Date.now(),
       client: clientInfo,
+      status,
       preset: activePreset,
       modelName: preset ? `${preset.label} — ${preset.sub}` : `Personalizado · ${totalModulos} mód · ${mt2} m²`,
-      terms: [...DEFAULT_TERMS],
-      headerText: DEFAULT_HEADER_TEXT,
-      validez: DEFAULT_VALIDEZ,
+      terms: editQuote?.terms || [...DEFAULT_TERMS],
+      headerText: editQuote?.headerText || DEFAULT_HEADER_TEXT,
+      validez: editQuote?.validez || DEFAULT_VALIDEZ,
       totalModulos, mt2,
       items: {
         m3x6bc, m3x6b, m3x6v, m35x7b, m35x7v,
@@ -123,6 +152,24 @@ function CalcModulos() {
         },
       },
     };
+  };
+
+  const handleSaveDraft = (clientInfo) => {
+    setSaving(true);
+    const quote = buildQuote(clientInfo, "borrador");
+    const ok = storage.save(quote);
+    setSaving(false);
+    if (ok) {
+      setShowDraftModal(false);
+      navigate("/cotizaciones");
+    } else {
+      alert("Error al guardar. Intenta de nuevo.");
+    }
+  };
+
+  const handleSaveQuote = (clientInfo) => {
+    setSaving(true);
+    const quote = buildQuote(clientInfo, "listo");
     const ok = storage.save(quote);
     setSaving(false);
     if (ok) {
@@ -307,20 +354,33 @@ function CalcModulos() {
       </Section>
 
       <div style={{ position: "sticky", bottom: 0, marginTop: 20, padding: "12px 0", background: `linear-gradient(to top, ${P.bg} 60%, transparent)` }}>
-        <button
-          onClick={() => setShowModal(true)}
-          style={{
-            width: "100%", padding: "16px 20px", background: P.accent, color: "#FFFFFF",
-            border: "none", borderRadius: 12, fontFamily: fontHeading, fontSize: 15, fontWeight: 700,
-            letterSpacing: "-0.01em", cursor: "pointer", boxShadow: "0 4px 16px rgba(166,124,82,.3)",
-            transition: "all .15s ease",
-          }}
-        >
-          Generar cotización para cliente
-        </button>
+        <div style={{ display: "flex", gap: 10 }}>
+          <button
+            onClick={() => setShowDraftModal(true)}
+            style={{
+              flex: 1, padding: "14px 16px", background: "#FFFBEB", color: "#92400E",
+              border: "1px solid #FDE68A", borderRadius: 12, fontFamily: fontHeading, fontSize: 14, fontWeight: 700,
+              cursor: "pointer", transition: "all .15s ease",
+            }}
+          >
+            {editQuote ? "Actualizar borrador" : "Guardar borrador"}
+          </button>
+          <button
+            onClick={() => setShowModal(true)}
+            style={{
+              flex: 1, padding: "14px 16px", background: P.accent, color: "#FFFFFF",
+              border: "none", borderRadius: 12, fontFamily: fontHeading, fontSize: 14, fontWeight: 700,
+              cursor: "pointer", boxShadow: "0 4px 16px rgba(166,124,82,.3)",
+              transition: "all .15s ease",
+            }}
+          >
+            {editQuote ? "Finalizar cotización" : "Generar cotización"}
+          </button>
+        </div>
       </div>
 
-      <SaveQuoteModal open={showModal} onClose={() => setShowModal(false)} onSave={handleSaveQuote} saving={saving} />
+      <SaveQuoteModal open={showDraftModal} onClose={() => setShowDraftModal(false)} onSave={handleSaveDraft} saving={saving} draft defaultClient={editQuote?.client} />
+      <SaveQuoteModal open={showModal} onClose={() => setShowModal(false)} onSave={handleSaveQuote} saving={saving} defaultClient={editQuote?.client} />
     </div>
   );
 }
@@ -515,7 +575,23 @@ function CalcCasa() {
 }
 
 export default function CalculatorPage() {
+  const { id: editId } = useParams();
+  const [editQuote, setEditQuote] = useState(null);
   const [tab, setTab] = useState("modulos");
+
+  useEffect(() => {
+    if (editId) {
+      const q = storage.get(editId);
+      if (q) {
+        setEditQuote(q);
+        if (q.quoteType === "casa") setTab("casa");
+        else setTab("modulos");
+      }
+    } else {
+      setEditQuote(null);
+    }
+  }, [editId]);
+
   const tabs = [
     { key: "modulos", label: "Módulos" },
     { key: "terrazas", label: "Terrazas" },
@@ -523,10 +599,18 @@ export default function CalculatorPage() {
   ];
   return (
     <>
-      <Tabs active={tab} onChange={setTab} items={tabs} />
-      {tab === "modulos" && <CalcModulos />}
-      {tab === "terrazas" && <CalcTerrazas />}
-      {tab === "casa" && <CalcCasa />}
+      {editQuote && (
+        <div style={{
+          background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: 10,
+          padding: "10px 14px", marginBottom: 14, fontSize: 13, fontFamily: font, color: "#92400E",
+        }}>
+          Editando: <strong>{editQuote.client?.name || "Sin nombre"}</strong> — {editQuote.modelName}
+        </div>
+      )}
+      {!editId && <Tabs active={tab} onChange={setTab} items={tabs} />}
+      {tab === "modulos" && <CalcModulos editQuote={editQuote} />}
+      {tab === "terrazas" && !editId && <CalcTerrazas />}
+      {tab === "casa" && <CalcCasa editQuote={editQuote?.quoteType === "casa" ? editQuote : null} />}
     </>
   );
 }
