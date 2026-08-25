@@ -374,7 +374,7 @@ function CalcModulos({ editQuote }) {
               transition: "all .15s ease",
             }}
           >
-            {editQuote ? "Finalizar cotización" : "Generar cotización"}
+            {editQuote ? (editQuote.status === "listo" ? "Guardar cambios" : "Finalizar cotización") : "Generar cotización"}
           </button>
         </div>
       </div>

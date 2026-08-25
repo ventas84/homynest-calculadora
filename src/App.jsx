@@ -32,7 +32,7 @@ export default function App() {
                 HOMYNEST
               </div>
               <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: "-0.03em", color: P.text, fontFamily: fontHeading }}>
-                {location.pathname === "/cotizaciones" ? "Cotizaciones" : isEditing ? "Editar borrador" : "Calculadora"}
+                {location.pathname === "/cotizaciones" ? "Cotizaciones" : isEditing ? "Editar cotización" : "Calculadora"}
               </h1>
             </div>
             <div style={{ display: "flex", gap: 8 }}>

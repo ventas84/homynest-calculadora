@@ -132,17 +132,15 @@ export default function QuotesList() {
                 {fmt(q.totals?.precio || 0)}
               </div>
               <div style={{ display: "flex", gap: 8, marginTop: 6, justifyContent: "flex-end" }}>
-                {q.status === "borrador" && (
-                  <button
-                    onClick={(e) => { e.stopPropagation(); navigate(`/editar/${q.id}`); }}
-                    style={{
-                      background: P.accent, border: "none", color: "#fff", fontSize: 11,
-                      cursor: "pointer", fontFamily: font, padding: "3px 10px", borderRadius: 6, fontWeight: 600,
-                    }}
-                  >
-                    Editar
-                  </button>
-                )}
+                <button
+                  onClick={(e) => { e.stopPropagation(); navigate(`/editar/${q.id}`); }}
+                  style={{
+                    background: P.accent, border: "none", color: "#fff", fontSize: 11,
+                    cursor: "pointer", fontFamily: font, padding: "3px 10px", borderRadius: 6, fontWeight: 600,
+                  }}
+                >
+                  Editar
+                </button>
                 <button
                   onClick={(e) => { e.stopPropagation(); handleDelete(q.id); }}
                   disabled={deletingId === q.id}
