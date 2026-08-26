@@ -290,6 +290,7 @@ export default function QuoteView() {
   const [quote, setQuote] = useState(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [shortening, setShortening] = useState(false);
   const [isShared, setIsShared] = useState(false);
   const [section, setSection] = useState("presupuesto");
   const [editingTerms, setEditingTerms] = useState(false);
@@ -386,17 +387,29 @@ export default function QuoteView() {
     ? `${window.location.origin}/cotizacion/${quote.id}?d=${LZString.compressToEncodedURIComponent(JSON.stringify(shareData))}`
     : "";
 
+  const shortenUrl = async (url) => {
+    try {
+      const resp = await fetch(`/api/shorten?url=${encodeURIComponent(url)}`);
+      if (resp.ok) { const data = await resp.json(); if (data.short) return data.short; }
+    } catch {}
+    return url;
+  };
+
   const copyLink = async () => {
-    try { await navigator.clipboard.writeText(shareUrl); setCopied(true); setTimeout(() => setCopied(false), 2000); }
-    catch { prompt("Copia el link manualmente:", shareUrl); }
+    setShortening(true);
+    try {
+      const url = await shortenUrl(shareUrl);
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      prompt("Copia el link manualmente:", shareUrl);
+    }
+    setShortening(false);
   };
 
   const shareWA = async () => {
-    let url = shareUrl;
-    try {
-      const resp = await fetch(`/api/shorten?url=${encodeURIComponent(shareUrl)}`);
-      if (resp.ok) { const data = await resp.json(); if (data.short) url = data.short; }
-    } catch {}
+    const url = await shortenUrl(shareUrl);
     const total = fmt(quote.totals.precio);
     const logLine = quote.comuna
       ? esZonaIncluida(quote.comuna)
@@ -409,11 +422,7 @@ export default function QuoteView() {
   };
 
   const shareEmail = async () => {
-    let url = shareUrl;
-    try {
-      const resp = await fetch(`/api/shorten?url=${encodeURIComponent(shareUrl)}`);
-      if (resp.ok) { const data = await resp.json(); if (data.short) url = data.short; }
-    } catch {}
+    const url = await shortenUrl(shareUrl);
     const total = fmt(quote.totals.precio);
     const subject = `Cotizacion HomyNest - ${quote.modelName}`;
     const body = `Hola ${quote.client.name},\r\n\r\nTu cotizacion:\r\nModelo: ${quote.modelName}\r\nSuperficie: ${quote.mt2} m2\r\nTotal: ${total} + IVA\r\n\r\nVer presupuesto:\r\n${url}\r\n\r\nSaludos,\r\nCristobal Letelier - HomyNest`;
@@ -895,7 +904,7 @@ export default function QuoteView() {
               : <><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></>
             }
           </svg>
-          {copied ? "Link copiado al portapapeles" : "Copiar link para enviar al cliente"}
+          {shortening ? "Acortando link..." : copied ? "Link copiado al portapapeles" : "Copiar link para enviar al cliente"}
         </button>
       </div>
       )}
