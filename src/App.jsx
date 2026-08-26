@@ -7,7 +7,7 @@ import QuoteView from "./pages/QuoteView";
 export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
-  const isQuoteView = location.pathname.startsWith("/cotizacion/");
+  const isQuoteView = location.pathname.startsWith("/cotizacion/") || location.pathname.startsWith("/p/");
   const isEditing = location.pathname.startsWith("/editar/");
 
   return (
@@ -68,6 +68,7 @@ export default function App() {
         <Route path="/editar/:id" element={<CalculatorPage />} />
         <Route path="/cotizaciones" element={<QuotesList />} />
         <Route path="/cotizacion/:id" element={<QuoteView />} />
+        <Route path="/p/:code" element={<QuoteView />} />
       </Routes>
 
       {!isQuoteView && (

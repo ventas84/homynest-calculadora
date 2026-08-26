@@ -284,7 +284,7 @@ setTimeout(()=>{document.querySelectorAll('.reveal').forEach(el=>el.classList.ad
 }
 
 export default function QuoteView() {
-  const { id } = useParams();
+  const { id, code } = useParams();
   const navigate = useNavigate();
   const { uf: liveUf } = useUf();
   const [quote, setQuote] = useState(null);
@@ -299,43 +299,54 @@ export default function QuoteView() {
   const [tempValidez, setTempValidez] = useState("");
 
   useEffect(() => {
-    let q = storage.get(id);
-    const params = new URLSearchParams(window.location.search);
-    const dParam = params.get("d");
-    const hasHash = window.location.hash.length > 1;
-    const shared = !!(dParam || hasHash);
-    if (!q && (dParam || hasHash)) {
-      if (dParam) {
+    async function loadQuote() {
+      let q = id ? storage.get(id) : null;
+      const params = new URLSearchParams(window.location.search);
+      const dParam = params.get("d");
+      const hasHash = window.location.hash.length > 1;
+      let shared = !!(code || dParam || hasHash);
+
+      if (!q && code) {
         try {
-          const decompressed = LZString.decompressFromEncodedURIComponent(dParam);
-          q = decompressed ? JSON.parse(decompressed) : null;
+          const resp = await fetch(`/api/share?code=${code}`);
+          if (resp.ok) q = await resp.json();
         } catch {}
       }
-      if (!q && hasHash) {
-        try {
-          const raw = window.location.hash.slice(1);
-          const decompressed = LZString.decompressFromEncodedURIComponent(raw);
-          q = decompressed ? JSON.parse(decompressed) : null;
-        } catch {}
-        if (!q) {
+
+      if (!q && (dParam || hasHash)) {
+        if (dParam) {
           try {
-            q = JSON.parse(decodeURIComponent(escape(atob(window.location.hash.slice(1)))));
+            const decompressed = LZString.decompressFromEncodedURIComponent(dParam);
+            q = decompressed ? JSON.parse(decompressed) : null;
           } catch {}
         }
+        if (!q && hasHash) {
+          try {
+            const raw = window.location.hash.slice(1);
+            const decompressed = LZString.decompressFromEncodedURIComponent(raw);
+            q = decompressed ? JSON.parse(decompressed) : null;
+          } catch {}
+          if (!q) {
+            try {
+              q = JSON.parse(decodeURIComponent(escape(atob(window.location.hash.slice(1)))));
+            } catch {}
+          }
+        }
       }
+      setIsShared(shared);
+      if (q) {
+        if (!q.terms) q.terms = [...DEFAULT_TERMS];
+        if (!q.headerText) q.headerText = DEFAULT_HEADER_TEXT;
+        if (!q.validez) q.validez = DEFAULT_VALIDEZ;
+        setQuote(q);
+        setTempTerms([...q.terms]);
+        setTempHeader(q.headerText);
+        setTempValidez(q.validez);
+      }
+      setLoading(false);
     }
-    setIsShared(shared);
-    if (q) {
-      if (!q.terms) q.terms = [...DEFAULT_TERMS];
-      if (!q.headerText) q.headerText = DEFAULT_HEADER_TEXT;
-      if (!q.validez) q.validez = DEFAULT_VALIDEZ;
-      setQuote(q);
-      setTempTerms([...q.terms]);
-      setTempHeader(q.headerText);
-      setTempValidez(q.validez);
-    }
-    setLoading(false);
-  }, [id]);
+    loadQuote();
+  }, [id, code]);
 
   useEffect(() => {
     if (!quote) return;
@@ -386,23 +397,43 @@ export default function QuoteView() {
     ? `${window.location.origin}/cotizacion/${quote.id}?d=${LZString.compressToEncodedURIComponent(JSON.stringify(shareData))}`
     : "";
 
+  const getShortUrl = async () => {
+    try {
+      const resp = await fetch("/api/share", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(shareData),
+      });
+      if (resp.ok) {
+        const { url } = await resp.json();
+        return url;
+      }
+    } catch {}
+    return shareUrl;
+  };
+
   const copyLink = async () => {
-    try { await navigator.clipboard.writeText(shareUrl); setCopied(true); setTimeout(() => setCopied(false), 2500); }
-    catch { prompt("Copia el link manualmente:", shareUrl); }
+    try {
+      const url = await getShortUrl();
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch { prompt("Copia el link manualmente:", shareUrl); }
   };
 
   const shareNative = async () => {
+    const url = await getShortUrl();
     const total = fmt(quote.totals.precio);
     const text = `Cotización HomyNest\n${quote.modelName} · ${quote.mt2} m²\nTotal: ${total} + IVA`;
     if (navigator.share) {
-      try { await navigator.share({ title: `Cotización HomyNest — ${quote.client.name}`, text, url: shareUrl }); } catch {}
+      try { await navigator.share({ title: `Cotización HomyNest — ${quote.client.name}`, text, url }); } catch {}
     } else {
-      copyLink();
+      try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2500); } catch {}
     }
   };
 
-  const shareWA = () => {
-    const url = shareUrl;
+  const shareWA = async () => {
+    const url = await getShortUrl();
     const total = fmt(quote.totals.precio);
     const logLine = quote.comuna
       ? esZonaIncluida(quote.comuna)
@@ -414,8 +445,8 @@ export default function QuoteView() {
     window.open(phone ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank");
   };
 
-  const shareEmail = () => {
-    const url = shareUrl;
+  const shareEmail = async () => {
+    const url = await getShortUrl();
     const total = fmt(quote.totals.precio);
     const subject = `Cotizacion HomyNest - ${quote.modelName}`;
     const body = `Hola ${quote.client.name},\r\n\r\nTu cotizacion:\r\nModelo: ${quote.modelName}\r\nSuperficie: ${quote.mt2} m2\r\nTotal: ${total} + IVA\r\n\r\nVer presupuesto:\r\n${url}\r\n\r\nSaludos,\r\nCristobal Letelier - HomyNest`;
