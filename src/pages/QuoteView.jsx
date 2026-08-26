@@ -290,7 +290,6 @@ export default function QuoteView() {
   const [quote, setQuote] = useState(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
-  const [shortening, setShortening] = useState(false);
   const [isShared, setIsShared] = useState(false);
   const [section, setSection] = useState("presupuesto");
   const [editingTerms, setEditingTerms] = useState(false);
@@ -387,29 +386,23 @@ export default function QuoteView() {
     ? `${window.location.origin}/cotizacion/${quote.id}?d=${LZString.compressToEncodedURIComponent(JSON.stringify(shareData))}`
     : "";
 
-  const shortenUrl = async (url) => {
-    try {
-      const resp = await fetch(`/api/shorten?url=${encodeURIComponent(url)}`);
-      if (resp.ok) { const data = await resp.json(); if (data.short) return data.short; }
-    } catch {}
-    return url;
-  };
-
   const copyLink = async () => {
-    setShortening(true);
-    try {
-      const url = await shortenUrl(shareUrl);
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
-    } catch {
-      prompt("Copia el link manualmente:", shareUrl);
-    }
-    setShortening(false);
+    try { await navigator.clipboard.writeText(shareUrl); setCopied(true); setTimeout(() => setCopied(false), 2500); }
+    catch { prompt("Copia el link manualmente:", shareUrl); }
   };
 
-  const shareWA = async () => {
-    const url = await shortenUrl(shareUrl);
+  const shareNative = async () => {
+    const total = fmt(quote.totals.precio);
+    const text = `Cotización HomyNest\n${quote.modelName} · ${quote.mt2} m²\nTotal: ${total} + IVA`;
+    if (navigator.share) {
+      try { await navigator.share({ title: `Cotización HomyNest — ${quote.client.name}`, text, url: shareUrl }); } catch {}
+    } else {
+      copyLink();
+    }
+  };
+
+  const shareWA = () => {
+    const url = shareUrl;
     const total = fmt(quote.totals.precio);
     const logLine = quote.comuna
       ? esZonaIncluida(quote.comuna)
@@ -421,8 +414,8 @@ export default function QuoteView() {
     window.open(phone ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank");
   };
 
-  const shareEmail = async () => {
-    const url = await shortenUrl(shareUrl);
+  const shareEmail = () => {
+    const url = shareUrl;
     const total = fmt(quote.totals.precio);
     const subject = `Cotizacion HomyNest - ${quote.modelName}`;
     const body = `Hola ${quote.client.name},\r\n\r\nTu cotizacion:\r\nModelo: ${quote.modelName}\r\nSuperficie: ${quote.mt2} m2\r\nTotal: ${total} + IVA\r\n\r\nVer presupuesto:\r\n${url}\r\n\r\nSaludos,\r\nCristobal Letelier - HomyNest`;
@@ -897,14 +890,22 @@ export default function QuoteView() {
           Enviar por Email{quote.client.email ? ` — ${quote.client.email}` : ""}
         </button>
 
-        <button onClick={copyLink} style={{ width: "100%", background: copied ? P.accent : P.card, color: copied ? "#FFFFFF" : P.primaryDark, border: `1px solid ${copied ? P.accent : P.border}`, padding: "12px 16px", borderRadius: 10, cursor: "pointer", fontSize: 14, fontFamily: font, fontWeight: 700, transition: "all .15s", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+        <button onClick={shareNative} style={{ width: "100%", background: P.accent, color: "#FFFFFF", border: "none", padding: "12px 16px", borderRadius: 10, cursor: "pointer", fontSize: 14, fontFamily: font, fontWeight: 700, transition: "all .15s", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
+            <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" /><line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+          </svg>
+          Compartir presupuesto
+        </button>
+
+        <button onClick={copyLink} style={{ width: "100%", background: copied ? P.accent : "transparent", color: copied ? "#FFFFFF" : P.textMuted, border: "none", padding: "8px 16px", borderRadius: 8, cursor: "pointer", fontSize: 12, fontFamily: font, fontWeight: 600, transition: "all .15s", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             {copied
               ? <polyline points="20 6 9 17 4 12" />
-              : <><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></>
+              : <><rect x="9" y="9" width="13" height="13" rx="2" ry="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></>
             }
           </svg>
-          {shortening ? "Acortando link..." : copied ? "Link copiado al portapapeles" : "Copiar link para enviar al cliente"}
+          {copied ? "Link copiado" : "Copiar link"}
         </button>
       </div>
       )}
