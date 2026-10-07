@@ -10,6 +10,7 @@ import {
 } from "../components/ui";
 import { storage } from "../lib/storage";
 import { useUf } from "../lib/uf";
+import { projectsApi, projectsKey } from "../lib/projects";
 
 function CalcModulos({ editQuote }) {
   const navigate = useNavigate();
@@ -17,12 +18,18 @@ function CalcModulos({ editQuote }) {
   const [m3x6bc, setM3x6bc] = useState(1);
   const [m3x6b, setM3x6b] = useState(0);
   const [m3x6v, setM3x6v] = useState(1);
+  const [m35x7bc, setM35x7bc] = useState(0);
   const [m35x7b, setM35x7b] = useState(0);
   const [m35x7v, setM35x7v] = useState(0);
+  const [m3x75bc, setM3x75bc] = useState(0);
+  const [m3x10bc, setM3x10bc] = useState(0);
+  const [m3x15bc, setM3x15bc] = useState(0);
   const [cant50, setCant50] = useState(0);
   const [val50, setVal50] = useState(C.add50);
   const [inclEstruct, setInclEstruct] = useState(false);
   const [valEstruct, setValEstruct] = useState(C.estructVent);
+  const [inclDescMuro, setInclDescMuro] = useState(false);
+  const [valDescMuro, setValDescMuro] = useState(C.descMuroVent);
   const [inclCocina, setInclCocina] = useState(true);
   const [valCocina, setValCocina] = useState(C.cocina);
   const [banos, setBanos] = useState(1);
@@ -39,6 +46,7 @@ function CalcModulos({ editQuote }) {
   const [extras, setExtras] = useState(() =>
     EXTRAS.reduce((acc, ex) => ({ ...acc, [ex.id]: { on: false, qty: ex.defaultQty, price: ex.defaultPrice } }), {})
   );
+  const [customExtras, setCustomExtras] = useState([]);
   const [precio, setPrecio] = useState(23500000);
   const [margenObj, setMargenObj] = useState(18);
   const [showModal, setShowModal] = useState(false);
@@ -50,9 +58,11 @@ function CalcModulos({ editQuote }) {
     const it = editQuote.items;
     setActivePreset(editQuote.preset || null);
     setM3x6bc(it.m3x6bc ?? 1); setM3x6b(it.m3x6b ?? 0); setM3x6v(it.m3x6v ?? 1);
-    setM35x7b(it.m35x7b ?? 0); setM35x7v(it.m35x7v ?? 0);
+    setM35x7bc(it.m35x7bc ?? 0); setM35x7b(it.m35x7b ?? 0); setM35x7v(it.m35x7v ?? 0);
+    setM3x75bc(it.m3x75bc ?? 0); setM3x10bc(it.m3x10bc ?? 0); setM3x15bc(it.m3x15bc ?? 0);
     setCant50(it.cant50 ?? 0); setVal50(it.val50 ?? C.add50);
     setInclEstruct(it.inclEstruct ?? false); setValEstruct(it.valEstruct ?? C.estructVent);
+    setInclDescMuro(it.inclDescMuro ?? false); setValDescMuro(it.valDescMuro ?? C.descMuroVent);
     setInclCocina(it.inclCocina ?? true); setValCocina(it.valCocina ?? C.cocina);
     setBanos(it.banos ?? 1); setValBano(it.valBano ?? C.bano);
     setInclVent(it.inclVent ?? true); setValVent(it.valVent ?? C.vent36);
@@ -70,6 +80,7 @@ function CalcModulos({ editQuote }) {
         return base;
       });
     }
+    if (editQuote.customExtras) setCustomExtras(editQuote.customExtras);
   }, [editQuote]);
 
   const toggleExtra = (id) => { setExtras((prev) => ({ ...prev, [id]: { ...prev[id], on: !prev[id].on } })); clearPreset(); };
@@ -80,9 +91,11 @@ function CalcModulos({ editQuote }) {
     const v = preset.v;
     setActivePreset(preset.id);
     setM3x6bc(v.m3x6bc); setM3x6b(v.m3x6b); setM3x6v(v.m3x6v);
-    setM35x7b(v.m35x7b); setM35x7v(v.m35x7v);
+    setM35x7bc(v.m35x7bc ?? 0); setM35x7b(v.m35x7b); setM35x7v(v.m35x7v);
+    setM3x75bc(v.m3x75bc ?? 0); setM3x10bc(v.m3x10bc ?? 0); setM3x15bc(v.m3x15bc ?? 0);
     setCant50(v.cant50); setVal50(v.val50);
-    setInclEstruct(v.inclEstruct); setValEstruct(v.valEstruct);
+    setInclEstruct(v.inclEstruct ?? false); setValEstruct(v.valEstruct ?? C.estructVent);
+    setInclDescMuro(v.inclDescMuro ?? false); setValDescMuro(v.valDescMuro ?? C.descMuroVent);
     setInclCocina(v.inclCocina); setValCocina(v.valCocina);
     setBanos(v.banos); setValBano(v.valBano);
     setInclVent(v.inclVent); setValVent(v.valVent);
@@ -94,21 +107,22 @@ function CalcModulos({ editQuote }) {
   const clearPreset = () => activePreset && setActivePreset(null);
 
   const totalMod3x6 = m3x6bc + m3x6b + m3x6v;
-  const totalMod35x7 = m35x7b + m35x7v;
-  const totalModulos = totalMod3x6 + totalMod35x7;
-  const mt2 = totalMod3x6 * 18 + totalMod35x7 * 24.5 + cant50 * 1.5;
+  const totalMod35x7 = m35x7bc + m35x7b + m35x7v;
+  const totalModulos = totalMod3x6 + totalMod35x7 + m3x75bc + m3x10bc + m3x15bc;
+  const mt2 = totalMod3x6 * 18 + totalMod35x7 * 24.5 + m3x75bc * 22.5 + m3x10bc * 30 + m3x15bc * 45 + cant50 * 1.5;
 
   const calc = useMemo(() => {
-    const costoMods = m3x6bc * C.m3x6bc + m3x6b * C.m3x6b + m3x6v * C.m3x6v + m35x7b * C.m35x7b + m35x7v * C.m35x7v;
+    const costoMods = m3x6bc * C.m3x6bc + m3x6b * C.m3x6b + m3x6v * C.m3x6v + m35x7bc * C.m35x7bc + m35x7b * C.m35x7b + m35x7v * C.m35x7v + m3x75bc * C.m3x75bc + m3x10bc * C.m3x10bc + m3x15bc * C.m3x15bc;
     const cAdd50 = cant50 * val50;
     const cEstruct = inclEstruct ? valEstruct : 0;
+    const cDescMuro = inclDescMuro ? valDescMuro : 0;
     const cCocina = inclCocina ? valCocina : 0;
     const cBanos = banos * valBano;
     const cVent = inclVent ? valVent : 0;
     const cHoja = inclHoja ? valHoja : 0;
     const cApoyos = inclApoyos ? valApoyo * cantApoyos : 0;
-    const cExtras = Object.entries(extras).reduce((sum, [, ex]) => sum + (ex.on ? ex.qty * ex.price : 0), 0);
-    const costoTotal = costoMods + cAdd50 + cEstruct + cCocina + cBanos + cVent + cHoja + cApoyos + viaticos;
+    const cExtras = Object.entries(extras).reduce((sum, [, ex]) => sum + (ex.on ? ex.qty * ex.price : 0), 0) + customExtras.reduce((sum, ce) => sum + (ce.value || 0), 0);
+    const costoTotal = costoMods + cAdd50 + cEstruct - cDescMuro + cCocina + cBanos + cVent + cHoja + cApoyos + viaticos;
     const precioMinimo = Math.ceil(costoTotal / (1 - margenObj / 100));
     const transComuna = selectedComuna ? selectedComuna.transporte : 0;
     const izajeComuna = selectedComuna ? selectedComuna.izaje : 0;
@@ -116,37 +130,43 @@ function CalcModulos({ editQuote }) {
     const ganancia = precio - costoTotal;
     const margen = precio > 0 ? (ganancia / precio) * 100 : 0;
     const bajoMargen = margen < margenObj;
-    return { costoMods, cAdd50, cEstruct, cCocina, cBanos, cVent, cHoja, cApoyos, cExtras, costoTotal, precioMinimo, transComuna, izajeComuna, totalLog, ganancia, margen, bajoMargen };
-  }, [m3x6bc, m3x6b, m3x6v, m35x7b, m35x7v, cant50, val50, inclEstruct, valEstruct, inclCocina, valCocina, banos, valBano, inclVent, valVent, inclHoja, valHoja, inclApoyos, valApoyo, cantApoyos, viaticos, extras, selectedComuna, precio, margenObj]);
+    return { costoMods, cAdd50, cEstruct, cDescMuro, cCocina, cBanos, cVent, cHoja, cApoyos, cExtras, costoTotal, precioMinimo, transComuna, izajeComuna, totalLog, ganancia, margen, bajoMargen };
+  }, [m3x6bc, m3x6b, m3x6v, m35x7bc, m35x7b, m35x7v, m3x75bc, m3x10bc, m3x15bc, cant50, val50, inclEstruct, valEstruct, inclDescMuro, valDescMuro, inclCocina, valCocina, banos, valBano, inclVent, valVent, inclHoja, valHoja, inclApoyos, valApoyo, cantApoyos, viaticos, extras, customExtras, selectedComuna, precio, margenObj]);
 
   const buildQuote = (clientInfo, status) => {
     const preset = PRESETS.find((p) => p.id === activePreset);
     return {
       id: editQuote?.id || genId(),
+      quoteNumber: editQuote?.quoteNumber || storage.nextNumber(),
       createdAt: editQuote?.createdAt || Date.now(),
       updatedAt: Date.now(),
       client: clientInfo,
       status,
       preset: activePreset,
       modelName: preset ? `${preset.label} — ${preset.sub}` : `Personalizado · ${totalModulos} mód · ${mt2} m²`,
+      versionLabel: editQuote?.versionLabel || "",
       terms: editQuote?.terms || [...DEFAULT_TERMS],
       headerText: editQuote?.headerText || DEFAULT_HEADER_TEXT,
       validez: editQuote?.validez || DEFAULT_VALIDEZ,
       totalModulos, mt2,
       items: {
-        m3x6bc, m3x6b, m3x6v, m35x7b, m35x7v,
-        cant50, val50, inclEstruct, valEstruct,
+        m3x6bc, m3x6b, m3x6v, m35x7bc, m35x7b, m35x7v, m3x75bc, m3x10bc, m3x15bc,
+        cant50, val50, inclEstruct, valEstruct, inclDescMuro, valDescMuro,
         inclCocina, valCocina, banos, valBano,
         inclVent, valVent, inclHoja, valHoja,
         inclApoyos, valApoyo, cantApoyos, viaticos,
       },
       extras: Object.fromEntries(Object.entries(extras).filter(([, v]) => v.on).map(([k, v]) => [k, { qty: v.qty, price: v.price }])),
+      customExtras: customExtras.filter((ce) => ce.name && ce.value),
+      contractData: editQuote?.contractData,
+      customPlano: editQuote?.customPlano,
+      customGaleria: editQuote?.customGaleria,
       comuna: selectedComuna,
       totals: {
         costoTotal: calc.costoTotal, precio, ganancia: calc.ganancia, margen: calc.margen,
         totalLog: calc.totalLog,
         breakdown: {
-          fabricacion: calc.costoMods, add50: calc.cAdd50, estruct: calc.cEstruct,
+          fabricacion: calc.costoMods, add50: calc.cAdd50, estruct: calc.cEstruct, descMuro: calc.cDescMuro,
           cocina: calc.cCocina, banos: calc.cBanos, ventanas: calc.cVent,
           hojalateria: calc.cHoja, apoyos: calc.cApoyos, viaticos,
         },
@@ -180,23 +200,49 @@ function CalcModulos({ editQuote }) {
     }
   };
 
+  const handleSaveAs = () => {
+    const label = prompt("Nombre de la versión:", editQuote?.versionLabel ? editQuote.versionLabel.replace(/\d+$/, (m) => +m + 1) : "Volumen 2");
+    if (label === null) return;
+    const clientInfo = editQuote?.client || { name: "", email: "", phone: "" };
+    const quote = buildQuote(clientInfo, "borrador");
+    quote.id = genId();
+    quote.quoteNumber = storage.nextNumber();
+    quote.createdAt = Date.now();
+    quote.versionLabel = label || "";
+    const ok = storage.save(quote);
+    if (ok) navigate(`/editar/${quote.id}`);
+  };
+
   return (
     <div>
       <PresetChips active={activePreset} onSelect={applyPreset} />
 
       <Section title="Módulos">
-        <SubHead>Línea 3×6 (18 m² c/u)</SubHead>
-        <NumInput label="Con baño y cocina" value={m3x6bc} onChange={(v) => { setM3x6bc(v); clearPreset(); }} suffix={`× ${fmt(C.m3x6bc)}`} max={6} />
-        <NumInput label="Con baño" value={m3x6b} onChange={(v) => { setM3x6b(v); clearPreset(); }} suffix={`× ${fmt(C.m3x6b)}`} max={6} />
-        <NumInput label="Vacío" value={m3x6v} onChange={(v) => { setM3x6v(v); clearPreset(); }} suffix={`× ${fmt(C.m3x6v)}`} max={6} />
-        <SubHead>Línea pro 3,5×7 (24,5 m² c/u)</SubHead>
-        <NumInput label="Con baño" value={m35x7b} onChange={(v) => { setM35x7b(v); clearPreset(); }} suffix={`× ${fmt(C.m35x7b)}`} max={6} />
-        <NumInput label="Solo (sin baño)" value={m35x7v} onChange={(v) => { setM35x7v(v); clearPreset(); }} suffix={`× ${fmt(C.m35x7v)}`} max={6} />
+        <div style={{ background: P.card, borderRadius: 10, padding: "10px 14px 14px", marginBottom: 4, border: `1.5px solid ${P.border}` }}>
+          <SubHead>Línea 3×6 (18 m² c/u)</SubHead>
+          <NumInput label="Con baño y cocina" value={m3x6bc} onChange={(v) => { setM3x6bc(v); clearPreset(); }} suffix={`× ${fmt(C.m3x6bc)}`} max={6} />
+          <NumInput label="Con baño" value={m3x6b} onChange={(v) => { setM3x6b(v); clearPreset(); }} suffix={`× ${fmt(C.m3x6b)}`} max={6} />
+          <NumInput label="Vacío" value={m3x6v} onChange={(v) => { setM3x6v(v); clearPreset(); }} suffix={`× ${fmt(C.m3x6v)}`} max={6} />
+        </div>
+        <div style={{ background: "linear-gradient(135deg, #F0E8DA 0%, #E8DFD0 100%)", borderRadius: 10, padding: "10px 14px 14px", marginTop: 12, marginBottom: 4, border: `1.5px solid ${P.accent}40` }}>
+          <SubHead>Línea pro 3,5×7 (24,5 m² c/u)</SubHead>
+          <NumInput label="Con baño y cocina" value={m35x7bc} onChange={(v) => { setM35x7bc(v); clearPreset(); }} suffix={`× ${fmt(C.m35x7bc)}`} max={6} />
+          <NumInput label="Con baño" value={m35x7b} onChange={(v) => { setM35x7b(v); clearPreset(); }} suffix={`× ${fmt(C.m35x7b)}`} max={6} />
+          <NumInput label="Solo (sin baño)" value={m35x7v} onChange={(v) => { setM35x7v(v); clearPreset(); }} suffix={`× ${fmt(C.m35x7v)}`} max={6} />
+        </div>
+        <div style={{ background: P.card, borderRadius: 10, padding: "10px 14px 14px", marginTop: 12, marginBottom: 4, border: `1.5px solid ${P.border}` }}>
+          <SubHead>Módulos largos (3 mt ancho)</SubHead>
+          <NumInput label="3×7,5 c+b (22,5 m²)" value={m3x75bc} onChange={(v) => { setM3x75bc(v); clearPreset(); }} suffix={`× ${fmt(C.m3x75bc)}`} max={6} />
+          <NumInput label="3×10 c+b (30 m²)" value={m3x10bc} onChange={(v) => { setM3x10bc(v); clearPreset(); }} suffix={`× ${fmt(C.m3x10bc)}`} max={6} />
+          <NumInput label="3×15 c+b (45 m²)" value={m3x15bc} onChange={(v) => { setM3x15bc(v); clearPreset(); }} suffix={`× ${fmt(C.m3x15bc)}`} max={6} />
+        </div>
         <SubHead>Extensiones</SubHead>
         <NumInput label="50 cm adicional (0,5×3 = 1,5 m²)" value={cant50} onChange={(v) => { setCant50(v); clearPreset(); }} suffix={`× ${fmt(val50)}`} max={10} />
         {cant50 > 0 && <MoneyInput label="Valor c/u 50 cm adicional" value={val50} onChange={setVal50} />}
         <Toggle label="Extra estructura ventanal" checked={inclEstruct} onChange={(v) => { setInclEstruct(v); clearPreset(); }} />
         {inclEstruct && <MoneyInput label="Valor estructura ventanal" value={valEstruct} onChange={setValEstruct} />}
+        <Toggle label="Descuento muro vacío para ventanal" checked={inclDescMuro} onChange={(v) => { setInclDescMuro(v); clearPreset(); }} />
+        {inclDescMuro && <MoneyInput label="Valor descuento por módulo" value={valDescMuro} onChange={setValDescMuro} />}
         <div style={{ display: "flex", gap: 16, marginTop: 14 }}>
           <div style={{ background: P.cardAlt, borderRadius: 8, padding: "8px 14px", flex: 1, textAlign: "center" }}>
             <div style={{ fontSize: 11, color: P.textDim, fontFamily: font }}>Módulos</div>
@@ -236,9 +282,9 @@ function CalcModulos({ editQuote }) {
         )}
       </Section>
 
-      <Section title="Terraza y otros">
+      <Section title="Adicionales proyecto">
         {EXTRAS.map((ex) => {
-          const s = extras[ex.id];
+          const s = extras[ex.id] || { on: false, qty: ex.defaultQty, price: ex.defaultPrice };
           return (
             <div key={ex.id}>
               <Toggle label={ex.label} checked={s.on} onChange={() => toggleExtra(ex.id)} />
@@ -254,6 +300,33 @@ function CalcModulos({ editQuote }) {
             </div>
           );
         })}
+
+        {/* Custom extras */}
+        {customExtras.map((ce, i) => (
+          <div key={i} style={{ display: "flex", gap: 8, alignItems: "flex-end", marginBottom: 8 }}>
+            <div style={{ flex: 1 }}>
+              <TextInput label={i === 0 ? "Otro" : ""} value={ce.name} onChange={(v) => { const next = [...customExtras]; next[i] = { ...ce, name: v }; setCustomExtras(next); }} placeholder="Nombre del ítem" />
+            </div>
+            <div style={{ width: 130 }}>
+              <MoneyInput label={i === 0 ? "Valor" : ""} value={ce.value} onChange={(v) => { const next = [...customExtras]; next[i] = { ...ce, value: v }; setCustomExtras(next); }} />
+            </div>
+            <button
+              onClick={() => setCustomExtras(customExtras.filter((_, j) => j !== i))}
+              style={{ background: "transparent", border: "none", color: P.warn, fontSize: 18, cursor: "pointer", padding: "4px 6px", marginBottom: 10, fontWeight: 700 }}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        <button
+          onClick={() => setCustomExtras([...customExtras, { name: "", value: 0 }])}
+          style={{
+            width: "100%", padding: "8px 0", background: "transparent", border: `1px dashed ${P.accent}`,
+            borderRadius: 8, color: P.accent, fontFamily: font, fontSize: 12, fontWeight: 600, cursor: "pointer", marginTop: 4,
+          }}
+        >
+          + Agregar otro ítem
+        </button>
       </Section>
 
       <Section title="Viáticos base">
@@ -292,6 +365,7 @@ function CalcModulos({ editQuote }) {
         <Line label="Fabricación módulos" value={calc.costoMods} />
         {calc.cAdd50 > 0 && <Line label={`50 cm adicional (×${cant50})`} value={calc.cAdd50} />}
         {calc.cEstruct > 0 && <Line label="Extra estructura ventanal" value={calc.cEstruct} />}
+        {calc.cDescMuro > 0 && <Line label="Descuento muro vacío ventanal" value={-calc.cDescMuro} />}
         {calc.cCocina > 0 && <Line label="Mueble cocina" value={calc.cCocina} />}
         {calc.cBanos > 0 && <Line label={`Mueble(s) baño (×${banos})`} value={calc.cBanos} />}
         {calc.cVent > 0 && <Line label="Ventanas" value={calc.cVent} />}
@@ -316,13 +390,16 @@ function CalcModulos({ editQuote }) {
       </Section>
 
       {calc.cExtras > 0 && (
-        <Section title="Terraza y otros (aparte)" borderColor={P.warn}>
+        <Section title="Adicionales proyecto (aparte)" borderColor={P.warn}>
           {Object.entries(extras).filter(([, v]) => v.on).map(([id, v]) => {
             const def = EXTRAS.find((e) => e.id === id);
             return <Line key={id} label={`${def.label} (${v.qty} ${def.unit})`} value={v.qty * v.price} />;
           })}
+          {customExtras.filter((ce) => ce.name && ce.value).map((ce, i) => (
+            <Line key={`custom-${i}`} label={ce.name} value={ce.value} />
+          ))}
           <Divider />
-          <Line label="Total terraza y otros" value={calc.cExtras} bold accent />
+          <Line label="Total adicionales proyecto" value={calc.cExtras} bold accent />
           <div style={{ fontSize: 11, color: P.textDim, fontFamily: font, marginTop: 8, textAlign: "center" }}>
             Este valor no se suma al presupuesto de módulos
           </div>
@@ -354,6 +431,18 @@ function CalcModulos({ editQuote }) {
       </Section>
 
       <div style={{ position: "sticky", bottom: 0, marginTop: 20, padding: "12px 0", background: `linear-gradient(to top, ${P.bg} 60%, transparent)` }}>
+        {editQuote && (
+          <button
+            onClick={handleSaveAs}
+            style={{
+              width: "100%", padding: "10px 16px", marginBottom: 8, background: "#DBEAFE", color: "#1D4ED8",
+              border: "1px solid #93C5FD", borderRadius: 10, fontFamily: fontHeading, fontSize: 13, fontWeight: 700,
+              cursor: "pointer", transition: "all .15s ease",
+            }}
+          >
+            Guardar como nueva versión
+          </button>
+        )}
         <div style={{ display: "flex", gap: 10 }}>
           <button
             onClick={() => setShowDraftModal(true)}
@@ -389,12 +478,16 @@ function CalcTerrazas() {
   const [mt2, setMt2] = useState(42);
   const [costoMt2, setCostoMt2] = useState(C.terrazaMt2);
   const [margenPct, setMargenPct] = useState(20);
+  const [viaticos, setViaticos] = useState(0);
+  const [selectedComuna, setSelectedComuna] = useState(null);
   const calc = useMemo(() => {
     const pvMt2 = costoMt2 + costoMt2 * (margenPct / 100);
     const ct = costoMt2 * mt2;
     const vt = pvMt2 * mt2;
-    return { pvMt2, ct, vt, g: vt - ct };
-  }, [mt2, costoMt2, margenPct]);
+    const transComuna = selectedComuna ? selectedComuna.transporte : 0;
+    const totalLog = transComuna;
+    return { pvMt2, ct, vt, g: vt - ct, transComuna, totalLog };
+  }, [mt2, costoMt2, margenPct, selectedComuna]);
   return (
     <div>
       <Section title="Configuración terraza">
@@ -402,14 +495,49 @@ function CalcTerrazas() {
         <MoneyInput label="Costo por m² (Maripi)" value={costoMt2} onChange={setCostoMt2} suffix="CLP/m²" />
         <NumInput label="Margen HOMYNEST" value={margenPct} onChange={setMargenPct} suffix="%" min={0} max={100} />
       </Section>
+
+      <Section title="Viáticos y transporte">
+        <MoneyInput label="Viáticos base" value={viaticos} onChange={setViaticos} note="Costo de viáticos del equipo" />
+      </Section>
+
+      <Section title="Logística por comuna" borderColor={P.info}>
+        <ComunaSearch selected={selectedComuna} onSelect={setSelectedComuna} />
+        {selectedComuna ? (
+          <div style={{ background: P.cardAlt, borderRadius: 8, padding: "12px 14px", marginTop: 4 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: P.text, fontFamily: font, marginBottom: 8 }}>
+              {selectedComuna.nombre} — {selectedComuna.region}
+            </div>
+            <Line label="Distancia" value={`${fmtNum(selectedComuna.km)} km`} />
+            <Line label="Valor transporte" value={selectedComuna.transporte} />
+            <Line label="Valor Maripi" value={selectedComuna.maripi} />
+            <Divider />
+            <Line label="Total logística comuna" value={calc.totalLog} bold accent />
+          </div>
+        ) : (
+          <div style={{ fontSize: 12, color: P.textDim, fontFamily: font, textAlign: "center", padding: "8px 0" }}>
+            Selecciona una comuna para ver costos de logística
+          </div>
+        )}
+      </Section>
+
       <Section title="Desglose">
         <Line label="Costo Maripi por m²" value={costoMt2} />
         <Line label="Precio venta por m²" value={calc.pvMt2} />
         <Divider />
         <Line label={`Pago Maripi (${mt2} m²)`} value={calc.ct} />
+        {viaticos > 0 && <Line label="Viáticos base" value={viaticos} />}
         <Line label="Valor venta total" value={calc.vt} bold />
         <Divider />
         <Line label="Ganancia HOMYNEST" value={calc.g} bold accent />
+        {(viaticos > 0 || calc.totalLog > 0) && (
+          <>
+            <Divider />
+            <div style={{ fontSize: 11, color: P.textDim, fontFamily: font, marginTop: 4 }}>
+              {viaticos > 0 && <div>+ Viáticos: {fmt(viaticos)}</div>}
+              {calc.totalLog > 0 && <div>+ Logística comuna: {fmt(calc.totalLog)}</div>}
+            </div>
+          </>
+        )}
       </Section>
     </div>
   );
@@ -424,9 +552,15 @@ function CalcCasa() {
   const [valorUf, setValorUf] = useState(C.uf);
   const [dormitorios, setDormitorios] = useState(3);
   const [banos, setBanos] = useState(2);
-  const [ancho, setAncho] = useState(5);
-  const [largo, setLargo] = useState(14);
+  const [ancho, setAnchoRaw] = useState(5);
+  const [largo, setLargoRaw] = useState(14);
+
+  const handleAncho = (v) => { setAnchoRaw(v); setMt2(Math.round(v * largo)); };
+  const handleLargo = (v) => { setLargoRaw(v); setMt2(Math.round(ancho * v)); };
+  const handleMt2 = (v) => { setMt2(v); if (ancho > 0) setLargoRaw(+(v / ancho).toFixed(1)); };
   const [precioOferta, setPrecioOferta] = useState(46990000);
+  const [viaticos, setViaticos] = useState(0);
+  const [selectedComuna, setSelectedComuna] = useState(null);
   const [extras, setExtras] = useState(() =>
     EXTRAS.reduce((acc, ex) => ({ ...acc, [ex.id]: { on: false, qty: ex.defaultQty, price: ex.defaultPrice } }), {})
   );
@@ -447,8 +581,10 @@ function CalcCasa() {
     const gananciaClp = precioOferta - costoClp;
     const margen = precioOferta > 0 ? (gananciaClp / precioOferta) * 100 : 0;
     const cExtras = Object.entries(extras).reduce((sum, [, ex]) => sum + (ex.on ? ex.qty * ex.price : 0), 0);
-    return { ufTotalVenta, ufTotalCosto, ventaClp, costoClp, gananciaClp, margen, cExtras };
-  }, [mt2, ufVenta, ufCosto, valorUf, precioOferta, extras]);
+    const transComuna = selectedComuna ? selectedComuna.transporte : 0;
+    const totalLog = transComuna;
+    return { ufTotalVenta, ufTotalCosto, ventaClp, costoClp, gananciaClp, margen, cExtras, transComuna, totalLog };
+  }, [mt2, ufVenta, ufCosto, valorUf, precioOferta, extras, selectedComuna]);
 
   const handleSaveQuote = (clientInfo) => {
     setSaving(true);
@@ -456,6 +592,7 @@ function CalcCasa() {
     const prog = `${dormitorios} dormitorio${dormitorios > 1 ? "s" : ""}, ${banos} baño${banos > 1 ? "s" : ""}, living-comedor-cocina`;
     const quote = {
       id: genId(),
+      quoteNumber: storage.nextNumber(),
       createdAt: Date.now(),
       client: clientInfo,
       quoteType: "casa",
@@ -464,13 +601,13 @@ function CalcCasa() {
       validez: DEFAULT_VALIDEZ,
       terms: [...DEFAULT_TERMS_CASA],
       totalModulos: 0, mt2,
-      casa: { dims, prog, ancho, largo, dormitorios, banos, ufVenta, ufCosto, valorUf, precioOferta },
+      casa: { dims, prog, ancho, largo, dormitorios, banos, ufVenta, ufCosto, valorUf, precioOferta, viaticos },
       items: {},
       extras: Object.fromEntries(Object.entries(extras).filter(([, v]) => v.on).map(([k, v]) => [k, { qty: v.qty, price: v.price }])),
-      comuna: null,
+      comuna: selectedComuna,
       totals: {
         costoTotal: calc.costoClp, precio: precioOferta, ganancia: calc.gananciaClp, margen: calc.margen,
-        totalLog: 0, breakdown: {},
+        totalLog: calc.totalLog, breakdown: { viaticos },
       },
     };
     const ok = storage.save(quote);
@@ -483,10 +620,10 @@ function CalcCasa() {
     <div>
       <Section title="Parámetros de la casa">
         <div style={{ display: "flex", gap: 12 }}>
-          <div style={{ flex: 1 }}><NumInput label="Ancho (mt)" value={ancho} onChange={setAncho} min={3} max={20} step={0.5} /></div>
-          <div style={{ flex: 1 }}><NumInput label="Largo (mt)" value={largo} onChange={setLargo} min={5} max={40} step={0.5} /></div>
+          <div style={{ flex: 1 }}><NumInput label="Ancho (mt)" value={ancho} onChange={handleAncho} min={3} max={20} step={0.5} /></div>
+          <div style={{ flex: 1 }}><NumInput label="Largo (mt)" value={largo} onChange={handleLargo} min={5} max={40} step={0.5} /></div>
         </div>
-        <NumInput label="Superficie total" value={mt2} onChange={setMt2} suffix="m²" min={30} max={500} />
+        <NumInput label="Superficie total" value={mt2} onChange={handleMt2} suffix="m²" min={30} max={500} />
         <MoneyInput label="Valor UF del día" value={valorUf} onChange={setValorUf} note="Se actualiza automáticamente" />
       </Section>
 
@@ -521,9 +658,9 @@ function CalcCasa() {
         </div>
       </Section>
 
-      <Section title="Terraza y otros">
+      <Section title="Adicionales proyecto">
         {EXTRAS.map((ex) => {
-          const s = extras[ex.id];
+          const s = extras[ex.id] || { on: false, qty: ex.defaultQty, price: ex.defaultPrice };
           return (
             <div key={ex.id}>
               <Toggle label={ex.label} checked={s.on} onChange={() => toggleExtra(ex.id)} />
@@ -541,8 +678,33 @@ function CalcCasa() {
         })}
       </Section>
 
+      <Section title="Viáticos y transporte">
+        <MoneyInput label="Viáticos base" value={viaticos} onChange={setViaticos} note="Costo de viáticos del equipo" />
+      </Section>
+
+      <Section title="Logística por comuna" borderColor={P.info}>
+        <ComunaSearch selected={selectedComuna} onSelect={setSelectedComuna} />
+        {selectedComuna ? (
+          <div style={{ background: P.cardAlt, borderRadius: 8, padding: "12px 14px", marginTop: 4 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: P.text, fontFamily: font, marginBottom: 8 }}>
+              {selectedComuna.nombre} — {selectedComuna.region}
+            </div>
+            <Line label="Distancia" value={`${fmtNum(selectedComuna.km)} km`} />
+            <Line label="Valor transporte" value={selectedComuna.transporte} />
+            <Line label="Valor Maripi" value={selectedComuna.maripi} />
+            <Divider />
+            <Line label="Total logística comuna" value={calc.totalLog} bold accent />
+          </div>
+        ) : (
+          <div style={{ fontSize: 12, color: P.textDim, fontFamily: font, textAlign: "center", padding: "8px 0" }}>
+            Selecciona una comuna para ver costos de logística
+          </div>
+        )}
+      </Section>
+
       <Section title="Resumen económico">
         <Line label={`Costo fábrica (${ufCosto} UF/m²)`} value={calc.costoClp} />
+        {viaticos > 0 && <Line label="Viáticos base" value={viaticos} />}
         <Line label="Precio oferta" value={precioOferta} />
         <Divider />
         <Line label="Ganancia módulo" value={calc.gananciaClp} bold accent={calc.gananciaClp > 0} warn={calc.gananciaClp <= 0} />
@@ -550,7 +712,13 @@ function CalcCasa() {
         {calc.cExtras > 0 && (
           <>
             <Divider />
-            <Line label="Total terraza y otros (aparte)" value={calc.cExtras} dim />
+            <Line label="Total adicionales proyecto (aparte)" value={calc.cExtras} dim />
+          </>
+        )}
+        {calc.totalLog > 0 && (
+          <>
+            <Divider />
+            <Line label="Total logística comuna (aparte)" value={calc.totalLog} dim />
           </>
         )}
       </Section>
@@ -571,6 +739,38 @@ function CalcCasa() {
 
       <SaveQuoteModal open={showModal} onClose={() => setShowModal(false)} onSave={handleSaveQuote} saving={saving} />
     </div>
+  );
+}
+
+function ProyectosPorCerrarButton() {
+  const navigate = useNavigate();
+  const [count, setCount] = useState(null);
+  useEffect(() => {
+    if (!projectsKey.get()) return;
+    projectsApi.list()
+      .then((d) => setCount((d.projects || []).filter((p) => (p.status || "por_cerrar") === "por_cerrar").length))
+      .catch(() => {});
+  }, []);
+  return (
+    <button
+      onClick={() => navigate("/proyectos")}
+      style={{
+        width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10,
+        background: "#2A4A47", color: "#fff", border: "none", borderRadius: 12, padding: "14px 16px",
+        marginBottom: 16, cursor: "pointer", fontFamily: fontHeading, boxShadow: P.shadowMd,
+      }}
+    >
+      <span style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 15, fontWeight: 700 }}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="7" width="18" height="13" rx="2" /><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+        </svg>
+        Proyectos por cerrar
+      </span>
+      <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontFamily: font }}>
+        {count !== null && <span style={{ background: "#5AC57E", color: "#1A1A1A", fontWeight: 800, borderRadius: 10, padding: "2px 9px" }}>{count}</span>}
+        →
+      </span>
+    </button>
   );
 }
 
@@ -607,6 +807,7 @@ export default function CalculatorPage() {
           Editando: <strong>{editQuote.client?.name || "Sin nombre"}</strong> — {editQuote.modelName}
         </div>
       )}
+      {!editId && <ProyectosPorCerrarButton />}
       {!editId && <Tabs active={tab} onChange={setTab} items={tabs} />}
       {tab === "modulos" && <CalcModulos editQuote={editQuote} />}
       {tab === "terrazas" && !editId && <CalcTerrazas />}
