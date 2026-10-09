@@ -5,7 +5,7 @@ const COUNTER_KEY = "quote_counter";
 
 function sendToSheet(quote) {
   if (!SHEETS_WEBHOOK) return;
-  const { terms, headerText, validez, ...data } = quote;
+  const { terms, headerText, validez, contratoEditado, ...data } = quote;
   fetch(SHEETS_WEBHOOK, {
     method: "POST",
     body: JSON.stringify(data),
@@ -75,7 +75,8 @@ export const cloudStorage = {
   async saveQuote(quote, contractData, htmlBase64) {
     if (!SHEETS_WEBHOOK) return null;
     try {
-      const { terms, headerText, validez, customPlano, customGaleria, ...cleanQuote } = quote;
+      // Apps Script guarda el JSON en PropertiesService (máx. ~9 KB por valor): se omiten imágenes y el contrato editado.
+      const { terms, headerText, validez, customPlano, customGaleria, contratoEditado, ...cleanQuote } = quote;
       const res = await fetch(SHEETS_WEBHOOK, {
         method: "POST",
         body: JSON.stringify({

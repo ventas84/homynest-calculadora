@@ -16,6 +16,7 @@ function summary(p) {
   return {
     id: p.id,
     quoteId: p.quoteId || "",
+    quoteIds: p.quoteIds || (p.quoteId ? [p.quoteId] : []),
     status: p.status,
     quoteNumber: p.quoteNumber || "",
     cliente: p.cliente?.nombre || "",
@@ -65,7 +66,8 @@ export default async function handler(req, res) {
       const p = parse(await kv.get(`project:${id}`));
       await kv.del(`project:${id}`);
       await kv.hdel(INDEX, id);
-      if (p?.quoteId) await kv.hset(IGNORED, { [p.quoteId]: Date.now() });
+      const ids = p?.quoteIds || (p?.quoteId ? [p.quoteId] : []);
+      if (ids.length) await kv.hset(IGNORED, Object.fromEntries(ids.map((q) => [q, Date.now()])));
       return res.json({ ok: true });
     }
 

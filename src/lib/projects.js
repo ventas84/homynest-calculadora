@@ -107,10 +107,12 @@ export const tieneContrato = (cd) => !!(cd && cd.rut && cd.direccion);
 
 // docs: { presupuestoHtml, contratoHtml } — copia exacta de lo enviado al cliente.
 export function nuevoDocumento(quote, docs) {
-  return { id: genId(), fecha: Date.now(), nombre: `N° ${quote.quoteNumber || quote.id}`, docsVersion: 2, ...docs };
+  const nombre = `N° ${quote.quoteNumber || quote.id}${quote.versionLabel ? ` · ${quote.versionLabel}` : ""}`;
+  return { id: genId(), fecha: Date.now(), quoteId: quote.id, nombre, docsVersion: 2, ...docs };
 }
 
-// Crea el proyecto o le agrega la última versión. El estado y el contrato editado se conservan.
+// Crea el proyecto o le agrega una versión nueva (puede venir de otra cotización, p. ej. "Volumen 2").
+// El estado y el contrato editado en Proyectos se conservan.
 export async function upsertFromQuote(quote, contractData, docs) {
   const id = quote.projectId || projectIdFor(quote.id);
   const documento = nuevoDocumento(quote, docs);
@@ -118,10 +120,13 @@ export async function upsertFromQuote(quote, contractData, docs) {
   const nuevo = projectFromQuote(quote, contractData);
   let p;
   if (!existente) {
-    p = { ...nuevo, id, documentos: [documento], contratoEditado: null };
+    p = { ...nuevo, id, quoteIds: [quote.id], documentos: [documento], contratoEditado: null };
   } else {
     p = {
       ...existente,
+      quoteId: quote.id,
+      quoteNumber: quote.quoteNumber || existente.quoteNumber,
+      quoteIds: [...new Set([...(existente.quoteIds || [existente.quoteId]), quote.id])],
       cliente: nuevo.cliente,
       contrato: nuevo.contrato,
       presupuesto: nuevo.presupuesto,
@@ -138,7 +143,7 @@ export async function upsertFromQuote(quote, contractData, docs) {
 
 // Importa como "Por cerrar" las cotizaciones de la nube que ya tienen contrato y aún no son proyecto.
 export async function importarContratosNube({ proyectos, ignored, buildDocs }) {
-  const conProyecto = new Set([...proyectos.map((p) => p.quoteId), ...ignored]);
+  const conProyecto = new Set([...proyectos.flatMap((p) => [p.quoteId, ...(p.quoteIds || [])]), ...ignored]);
   let revisadas = [];
   try { revisadas = JSON.parse(localStorage.getItem(SCAN_LS) || "[]"); } catch {}
   const cloud = await cloudStorage.listQuotes();

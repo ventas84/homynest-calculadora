@@ -10,7 +10,7 @@ import {
 } from "../components/ui";
 import { storage } from "../lib/storage";
 import { useUf } from "../lib/uf";
-import { projectsApi, projectsKey } from "../lib/projects";
+import { projectsApi, projectsKey, projectIdFor } from "../lib/projects";
 
 function CalcModulos({ editQuote }) {
   const navigate = useNavigate();
@@ -161,6 +161,10 @@ function CalcModulos({ editQuote }) {
       contractData: editQuote?.contractData,
       customPlano: editQuote?.customPlano,
       customGaleria: editQuote?.customGaleria,
+      ufM2: editQuote?.ufM2,
+      projectId: editQuote?.projectId,
+      projectSyncedAt: editQuote?.projectSyncedAt,
+      // contratoEditado no se conserva: el precio o los m² pueden cambiar y el texto editado quedaría desactualizado.
       comuna: selectedComuna,
       totals: {
         costoTotal: calc.costoTotal, precio, ganancia: calc.ganancia, margen: calc.margen,
@@ -209,6 +213,8 @@ function CalcModulos({ editQuote }) {
     quote.quoteNumber = storage.nextNumber();
     quote.createdAt = Date.now();
     quote.versionLabel = label || "";
+    // La nueva versión pertenece al mismo proyecto que la original.
+    quote.projectId = editQuote?.projectId || projectIdFor(editQuote.id);
     const ok = storage.save(quote);
     if (ok) navigate(`/editar/${quote.id}`);
   };
@@ -543,7 +549,7 @@ function CalcTerrazas() {
   );
 }
 
-function CalcCasa() {
+function CalcCasa({ editQuote }) {
   const navigate = useNavigate();
   const { uf: liveUf } = useUf();
   const [mt2, setMt2] = useState(70);
@@ -569,6 +575,23 @@ function CalcCasa() {
 
   useEffect(() => { setValorUf(liveUf); }, [liveUf]);
 
+  useEffect(() => {
+    if (!editQuote?.casa) return;
+    const c = editQuote.casa;
+    setMt2(editQuote.mt2 ?? 70);
+    setAnchoRaw(c.ancho ?? 5); setLargoRaw(c.largo ?? 14);
+    setDormitorios(c.dormitorios ?? 3); setBanos(c.banos ?? 2);
+    setUfVenta(c.ufVenta ?? 17); setUfCosto(c.ufCosto ?? 13);
+    setPrecioOferta(c.precioOferta ?? editQuote.totals?.precio ?? 46990000);
+    setViaticos(c.viaticos ?? 0);
+    setSelectedComuna(editQuote.comuna || null);
+    setExtras(() => {
+      const base = EXTRAS.reduce((acc, ex) => ({ ...acc, [ex.id]: { on: false, qty: ex.defaultQty, price: ex.defaultPrice } }), {});
+      Object.entries(editQuote.extras || {}).forEach(([id, v]) => { if (base[id]) base[id] = { on: true, qty: v.qty, price: v.price }; });
+      return base;
+    });
+  }, [editQuote]);
+
   const toggleExtra = (id) => setExtras((prev) => ({ ...prev, [id]: { ...prev[id], on: !prev[id].on } }));
   const setExtraQty = (id, qty) => setExtras((prev) => ({ ...prev, [id]: { ...prev[id], qty } }));
   const setExtraPrice = (id, price) => setExtras((prev) => ({ ...prev, [id]: { ...prev[id], price } }));
@@ -591,15 +614,22 @@ function CalcCasa() {
     const dims = `${ancho} x ${largo} mt`;
     const prog = `${dormitorios} dormitorio${dormitorios > 1 ? "s" : ""}, ${banos} baño${banos > 1 ? "s" : ""}, living-comedor-cocina`;
     const quote = {
-      id: genId(),
-      quoteNumber: storage.nextNumber(),
-      createdAt: Date.now(),
+      // Al editar se conserva la misma cotización (id, número, contrato, plano y textos editados en el presupuesto).
+      ...(editQuote || {}),
+      id: editQuote?.id || genId(),
+      quoteNumber: editQuote?.quoteNumber || storage.nextNumber(),
+      createdAt: editQuote?.createdAt || Date.now(),
+      updatedAt: Date.now(),
+      status: "listo",
       client: clientInfo,
       quoteType: "casa",
       modelName: `Casa de ${mt2} metros cuadrados`,
       headerText: `Valor establecido "llave en mano" de ${ufVenta} UF por metro cuadrado. UF al día: ${fmt(valorUf)}`,
-      validez: DEFAULT_VALIDEZ,
-      terms: [...DEFAULT_TERMS_CASA],
+      validez: editQuote?.validez || DEFAULT_VALIDEZ,
+      terms: editQuote?.terms || [...DEFAULT_TERMS_CASA],
+      ufM2: undefined,
+      // El precio o los m² pueden cambiar: el contrato se regenera con los datos nuevos.
+      contratoEditado: undefined,
       totalModulos: 0, mt2,
       casa: { dims, prog, ancho, largo, dormitorios, banos, ufVenta, ufCosto, valorUf, precioOferta, viaticos },
       items: {},
@@ -733,11 +763,11 @@ function CalcCasa() {
             transition: "all .15s ease",
           }}
         >
-          Generar cotización casa
+          {editQuote ? "Guardar cambios" : "Generar cotización casa"}
         </button>
       </div>
 
-      <SaveQuoteModal open={showModal} onClose={() => setShowModal(false)} onSave={handleSaveQuote} saving={saving} />
+      <SaveQuoteModal open={showModal} onClose={() => setShowModal(false)} onSave={handleSaveQuote} saving={saving} defaultClient={editQuote?.client} />
     </div>
   );
 }

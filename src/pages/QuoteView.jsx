@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -9,6 +9,7 @@ import { HomyNestLogo } from "../components/ui";
 import { buscarComunaPorNombre } from "../data/comunas";
 import { storage, cloudStorage } from "../lib/storage";
 import FloorPlan36 from "../components/FloorPlan36";
+import DocFrame, { serializarDocumento } from "../components/DocFrame";
 import GaleriaSection from "../components/GaleriaSection";
 import CinematicScroll from "../components/CinematicScroll";
 import { useUf } from "../lib/uf";
@@ -25,6 +26,13 @@ function esZonaIncluida(comuna) {
   const r = comuna.region.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   return r.includes("araucania") || r.includes("los rios");
 }
+
+// UF por m² del "valor establecido llave en mano": editable en el presupuesto (módulos) o desde la calculadora (casa).
+export function ufM2De(quote) {
+  if (quote.quoteType === "casa") return quote.casa?.ufVenta ?? C.casaUf;
+  return quote.ufM2 ?? C.modUf;
+}
+const fmtUf = (n) => String(n).replace(".", ",");
 
 function reconstructCompactQuote(compact) {
   const mt2 = compact.m || 18;
@@ -125,7 +133,7 @@ function projectInfo(quote, liveUf) {
   const mt2 = quote.mt2 || 0;
 
   if (isCasa) {
-    const precioTabla = mt2 * C.casaUf * ufVal;
+    const precioTabla = mt2 * ufM2De(quote) * ufVal;
     return {
       isCasa: true,
       title: `CASA DE ${mt2} METROS CUADRADOS`,
@@ -153,7 +161,7 @@ function projectInfo(quote, liveUf) {
   const prog = `${totalMod > 1 ? totalMod : 1} dormitorio${totalMod > 1 ? "s" : ""}, ${banos} baño${banos !== 1 ? "s" : ""}, living-comedor-cocina`;
   const dimsUp = dims.replace(/ x /i, "X").toUpperCase();
   const title = `${totalMod} MÓDULO${totalMod > 1 ? "S" : ""}, ${mt2} M² (${dimsUp})`;
-  const precioTabla = mt2 * C.modUf * ufVal;
+  const precioTabla = mt2 * ufM2De(quote) * ufVal;
 
   return { isCasa: false, title, dims, prog, precioTabla: Math.max(precioTabla, quote.totals.precio) };
 }
@@ -162,7 +170,7 @@ function buildStandaloneHTML(quote, liveUf) {
   const t = quote.totals;
   const ufVal = liveUf || C.uf;
   const info = projectInfo(quote, ufVal);
-  const headerLine = `Valor establecido "llave en mano" de ${C.modUf} UF por metro cuadrado. UF al día: ${fmt(ufVal)}`;
+  const headerLine = `Valor establecido "llave en mano" de ${fmtUf(ufM2De(quote))} UF por metro cuadrado. UF al día: ${fmt(ufVal)}`;
   const clientLoc = quote.comuna ? `${escapeHTML(quote.comuna.nombre)}, ${escapeHTML(quote.comuna.region)}` : "";
 
   const termsHTML = quote.terms.map((term) => `<li>${escapeHTML(term)}</li>`).join("");
@@ -287,7 +295,7 @@ body{font-family:'Open Sans',-apple-system,sans-serif;background:#F5F1E8;padding
     <div class="header-cols">
       <div class="header-text">
         <div>Valor establecido <strong>"llave en mano"</strong></div>
-        <div>de <strong>${C.modUf} UF</strong> por metro cuadrado.</div>
+        <div>de <strong>${fmtUf(ufM2De(quote))} UF</strong> por metro cuadrado.</div>
         <div>UF al día: ${fmt(ufVal)}</div>
       </div>
       <div class="header-meta">
@@ -517,6 +525,25 @@ export function conDatosProyecto(html, datos) {
   return i >= 0 ? limpio.slice(0, i) + bloque + limpio.slice(i) : limpio + bloque;
 }
 
+// Documentos para Proyectos: si el contrato se editó en la cotización, se usa esa versión.
+export function docsParaProyecto(quote, contractData, liveUf) {
+  const docs = buildProjectDocs(quote, contractData, liveUf);
+  if (quote.contratoEditado?.html) docs.contratoHtml = quote.contratoEditado.html;
+  return docs;
+}
+
+// Presupuesto + contrato en un solo HTML. Con contrato editado, inserta su sección en el presupuesto (mismos estilos).
+function documentoCompleto(quote, contractData, liveUf) {
+  if (!quote.contratoEditado?.html) return buildFullDocumentHTML(quote, contractData, liveUf);
+  const pres = buildFullDocumentHTML(quote, contractData, liveUf, "presupuesto");
+  const sec = new DOMParser().parseFromString(quote.contratoEditado.html, "text/html").querySelector(".contract-section");
+  if (!sec) return pres;
+  sec.style.marginTop = "";
+  if (!sec.getAttribute("style")) sec.removeAttribute("style");
+  const i = pres.lastIndexOf("<script>");
+  return pres.slice(0, i) + sec.outerHTML + "\n" + pres.slice(i);
+}
+
 // parte: "todo" | "presupuesto" | "contrato"
 export function buildFullDocumentHTML(quote, contractData, liveUf, parte = "todo") {
   const conPresupuesto = parte !== "contrato";
@@ -704,7 +731,7 @@ ${conPresupuesto ? `
     <div class="header-cols">
       <div class="header-text">
         <div>Valor establecido <strong>"llave en mano"</strong></div>
-        <div>de <strong>${C.modUf} UF</strong> por metro cuadrado.</div>
+        <div>de <strong>${fmtUf(ufM2De(quote))} UF</strong> por metro cuadrado.</div>
         <div>UF al día: ${fmt(ufVal)}</div>
       </div>
       <div class="header-meta">
@@ -986,7 +1013,7 @@ function buildEmailHTML(quote, contractData, liveUf, quoteUrl) {
       <tr>
         <td style="${F}font-size:13px;line-height:1.6;color:#fff" valign="top">
           <div>Valor establecido <strong>"llave en mano"</strong></div>
-          <div>de <strong>${C.modUf} UF</strong> por metro cuadrado.</div>
+          <div>de <strong>${fmtUf(ufM2De(quote))} UF</strong> por metro cuadrado.</div>
           <div>UF al día: ${fmt(ufVal)}</div>
         </td>
         <td style="${F}font-size:13px;line-height:1.8;color:#fff;text-align:right" valign="top">
@@ -1169,7 +1196,23 @@ function buildEmailHTML(quote, contractData, liveUf, quoteUrl) {
 </div>`;
 }
 
-function ContractDocument({ quote, contractData, liveUf, onBack, onEdit, shareFullEmail, sendingFullEmail }) {
+function ContractDocument({ quote, contractData, liveUf, onBack, onEdit, shareFullEmail, sendingFullEmail, puedeEditar, onGuardarEditado, onRestaurar }) {
+  const [editando, setEditando] = useState(false);
+  const [frameKey, setFrameKey] = useState(0);
+  const frameRef = useRef(null);
+  const editado = quote.contratoEditado;
+  const mostrarDocumento = editando || !!editado?.html;
+  const htmlDocumento = editado?.html || buildFullDocumentHTML(quote, contractData, liveUf, "contrato");
+  // Más de 2 s de diferencia: la cotización o sus datos cambiaron después de editar el contrato.
+  const desactualizado = editado && (quote.updatedAt || 0) - editado.fecha > 2000;
+  const guardarEdicion = () => { onGuardarEditado(serializarDocumento(frameRef.current)); setEditando(false); };
+  const cancelarEdicion = () => { setEditando(false); setFrameKey((k) => k + 1); };
+  const restaurar = () => {
+    if (!confirm("¿Volver al contrato original? Se pierden los cambios hechos al texto.")) return;
+    onRestaurar();
+    setFrameKey((k) => k + 1);
+  };
+
   const t = quote.totals;
   const precio = t.precio;
   const info = projectInfo(quote, liveUf);
@@ -1182,7 +1225,7 @@ function ContractDocument({ quote, contractData, liveUf, onBack, onEdit, shareFu
   const notaTransporte = buildContractNotaTransporte(quote);
 
   const downloadFullHTML = () => {
-    const html = buildFullDocumentHTML(quote, contractData, liveUf);
+    const html = documentoCompleto(quote, contractData, liveUf);
     const blob = new Blob([html], { type: "text/html;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -1197,6 +1240,21 @@ function ContractDocument({ quote, contractData, liveUf, onBack, onEdit, shareFu
 
   return (
     <div>
+      {(editando || editado) && (
+        <div className="no-print" style={{ fontSize: 12, fontFamily: font, marginBottom: 8, color: editando ? P.accent : P.textMuted, fontWeight: editando ? 700 : 400 }}>
+          {editando
+            ? "Editando: haz clic en el texto del contrato para modificarlo."
+            : `Contrato editado el ${new Date(editado.fecha).toLocaleString("es-CL", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}. Se usa al descargar, enviar por mail y pasar a Proyectos.`}
+        </div>
+      )}
+      {desactualizado && !editando && (
+        <div className="no-print" style={{ background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: 8, padding: "10px 12px", marginBottom: 10, fontSize: 12, color: "#92400E", fontFamily: font, lineHeight: 1.5 }}>
+          La cotización o los datos del contrato cambiaron después de editar el texto. Revisa el contrato, o usa "Volver al original" para regenerarlo con los datos nuevos.
+        </div>
+      )}
+      {mostrarDocumento ? (
+        <DocFrame key={frameKey} html={htmlDocumento} editing={editando} frameRef={frameRef} />
+      ) : (
       <div className="quote-doc" style={{ background: "#fff", overflow: "hidden", boxShadow: "0 4px 24px rgba(0,0,0,.1)", fontFamily: font, color: "#1A1A1A" }}>
 
         {/* Green bar */}
@@ -1407,6 +1465,7 @@ function ContractDocument({ quote, contractData, liveUf, onBack, onEdit, shareFu
           )}
         </div>
       </div>
+      )}
 
       {/* Action buttons */}
       <div className="no-print" style={{ display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" }}>
@@ -1416,6 +1475,27 @@ function ContractDocument({ quote, contractData, liveUf, onBack, onEdit, shareFu
         >
           ← Volver al Presupuesto
         </button>
+        {editando ? (
+          <>
+            <button onClick={cancelarEdicion} style={{ flex: 1, background: "transparent", color: P.textMuted, border: `1px solid ${P.border}`, padding: "12px 16px", borderRadius: 8, fontSize: 13, fontWeight: 700, fontFamily: font, cursor: "pointer" }}>
+              Cancelar
+            </button>
+            <button onClick={guardarEdicion} style={{ flex: 1, background: P.success, color: "#fff", border: "none", padding: "12px 16px", borderRadius: 8, fontSize: 13, fontWeight: 700, fontFamily: font, cursor: "pointer" }}>
+              Guardar cambios
+            </button>
+          </>
+        ) : puedeEditar && (
+          <>
+            <button onClick={() => setEditando(true)} style={{ flex: 1, background: B.darkGreen, color: "#fff", border: "none", padding: "12px 16px", borderRadius: 8, fontSize: 13, fontWeight: 700, fontFamily: font, cursor: "pointer" }}>
+              Editar contrato
+            </button>
+            {editado && (
+              <button onClick={restaurar} style={{ flex: 1, background: "transparent", color: P.warn, border: `1px solid ${P.warn}`, padding: "12px 16px", borderRadius: 8, fontSize: 13, fontWeight: 700, fontFamily: font, cursor: "pointer" }}>
+                Volver al original
+              </button>
+            )}
+          </>
+        )}
         <button
           onClick={onEdit}
           style={{ flex: 1, background: P.cardAlt, color: P.text, border: `1px solid ${P.border}`, padding: "12px 16px", borderRadius: 8, fontSize: 13, fontWeight: 700, fontFamily: font, cursor: "pointer" }}
@@ -1463,6 +1543,7 @@ export default function QuoteView() {
   const [saved, setSaved] = useState(false);
   const [tempHeader, setTempHeader] = useState("");
   const [tempValidez, setTempValidez] = useState("");
+  const [tempUf, setTempUf] = useState("");
   const [contractData, setContractData] = useState({
     rut: "", direccion: "", ciudad: "Pucón", fechaContrato: new Date().toISOString().slice(0, 10), notas: "",
   });
@@ -1571,9 +1652,10 @@ export default function QuoteView() {
     setTimeout(() => setSaved(false), 2000);
   };
 
-  const saveEdits = (updates) => {
+  // touch: marca la cotización como modificada (updatedAt), lo que habilita "Actualizar en Proyectos".
+  const saveEdits = (updates, touch = true) => {
     if (!quote) return;
-    const updated = { ...quote, ...updates, contractData };
+    const updated = { ...quote, ...(touch ? { updatedAt: Date.now() } : {}), ...updates, contractData };
     storage.save(updated);
     setQuote(updated);
   };
@@ -1581,15 +1663,26 @@ export default function QuoteView() {
   useEffect(() => {
     if (!quote || !quote.id || isShared) return;
     const t = setTimeout(() => {
-      storage.save({ ...quote, contractData });
+      const norm = (cd) => ["rut", "direccion", "ciudad", "fechaContrato", "notas"].map((k) => cd?.[k] ?? "").join("|");
+      const cambio = norm(contractData) !== norm(quote.contractData) && (quote.contractData || contractData.rut || contractData.direccion);
+      const q = { ...quote, contractData, ...(cambio ? { updatedAt: Date.now() } : {}) };
+      storage.save(q);
+      if (cambio) setQuote(q);
     }, 600);
     return () => clearTimeout(t);
   }, [contractData]);
 
   const saveTerms = () => { saveEdits({ terms: tempTerms }); setEditingTerms(false); };
   const cancelTerms = () => { setTempTerms([...quote.terms]); setEditingTerms(false); };
-  const saveHeader = () => { saveEdits({ headerText: tempHeader, validez: tempValidez }); setEditingHeader(false); };
-  const cancelHeader = () => { setTempHeader(quote.headerText); setTempValidez(quote.validez); setEditingHeader(false); };
+  const openHeaderEdit = () => { setTempUf(fmtUf(ufM2De(quote))); setTempValidez(quote.validez); setEditingHeader(true); };
+  const saveHeader = () => {
+    const uf = parseFloat(String(tempUf).replace(",", "."));
+    if (!(uf > 0)) { alert("Ingresa un valor de UF por m² válido."); return; }
+    const ufUpdate = quote.quoteType === "casa" ? { casa: { ...quote.casa, ufVenta: uf } } : { ufM2: uf };
+    saveEdits({ ...ufUpdate, validez: tempValidez });
+    setEditingHeader(false);
+  };
+  const cancelHeader = () => setEditingHeader(false);
 
   const handleImageUpload = (file, maxW = 1200) => new Promise((resolve) => {
     const reader = new FileReader();
@@ -1640,7 +1733,7 @@ export default function QuoteView() {
 
   const shareData = (() => {
     if (!quote) return {};
-    const { terms, headerText, validez, customPlano, customGaleria, ...rest } = quote;
+    const { terms, headerText, validez, customPlano, customGaleria, contratoEditado, ...rest } = quote;
     return rest;
   })();
   const shareUrl = typeof window !== "undefined"
@@ -1710,7 +1803,7 @@ export default function QuoteView() {
     try {
       const url = await getShortUrl();
       try {
-        const { terms, headerText, validez, customPlano, customGaleria, ...data } = quote;
+        const { terms, headerText, validez, customPlano, customGaleria, contratoEditado, ...data } = quote;
         const res = await fetch(SHEETS_WEBHOOK, {
           method: "POST",
           body: JSON.stringify({ ...data, quoteUrl: url, action: "draft" }),
@@ -1737,11 +1830,12 @@ export default function QuoteView() {
     const win = window.open("about:blank", "_blank");
     try {
       const url = await getShortUrl();
-      const html = buildEmailHTML(quote, contractData, liveUf, url);
+      // Con contrato editado se adjunta el documento completo (presupuesto + contrato editado), no la versión de mail.
+      const html = quote.contratoEditado?.html ? documentoCompleto(quote, contractData, liveUf) : buildEmailHTML(quote, contractData, liveUf, url);
       const htmlBase64 = btoa(unescape(encodeURIComponent(html)));
       let draftOpened = false;
       try {
-        const { terms, headerText, validez, customPlano, customGaleria, ...data } = quote;
+        const { terms, headerText, validez, customPlano, customGaleria, contratoEditado, ...data } = quote;
         const res = await fetch(SHEETS_WEBHOOK, {
           method: "POST",
           body: JSON.stringify({ ...data, quoteUrl: url, action: "draftContract", htmlFile: htmlBase64 }),
@@ -1766,8 +1860,8 @@ export default function QuoteView() {
       cloudStorage.saveQuote(quote, contractData, htmlBase64).catch(() => {});
       // Sin clave en este dispositivo se omite: la lista de Proyectos lo importa luego desde la nube.
       if (projectsKey.get() && contractData.rut && contractData.direccion) {
-        upsertFromQuote(quote, contractData, buildProjectDocs(quote, contractData, liveUf))
-          .then((p) => { if (!quote.projectId) saveEdits({ projectId: p.id }); })
+        upsertFromQuote(quote, contractData, docsParaProyecto(quote, contractData, liveUf))
+          .then((p) => saveEdits({ projectId: p.id, projectSyncedAt: Date.now() }, false))
           .catch(() => {});
       }
     } finally {
@@ -1801,13 +1895,19 @@ export default function QuoteView() {
       const existente = await conClave(() => projectsApi.get(id));
       if (existente === undefined) return;
       if (existente) {
-        if (!quote.projectId) saveEdits({ projectId: id });
-        navigate(`/proyectos/${id}`);
-        return;
+        const enProyecto = (existente.quoteIds || [existente.quoteId]).includes(quote.id);
+        const sincronizado = quote.projectSyncedAt || existente.documentos?.[0]?.fecha || 0;
+        const cambio = !enProyecto || (quote.updatedAt || quote.createdAt || 0) > sincronizado;
+        if (!cambio) {
+          if (!quote.projectId) saveEdits({ projectId: id }, false);
+          navigate(`/proyectos/${id}`);
+          return;
+        }
       }
-      const project = await conClave(() => upsertFromQuote(quote, contractData, buildProjectDocs(quote, contractData, liveUf)));
+      // Proyecto nuevo, o versión nueva (cotización modificada o "Volumen 2") del mismo proyecto.
+      const project = await conClave(() => upsertFromQuote({ ...quote, projectId: id }, contractData, docsParaProyecto(quote, contractData, liveUf)));
       if (!project) return;
-      saveEdits({ projectId: project.id });
+      saveEdits({ projectId: project.id, projectSyncedAt: Date.now() }, false);
       navigate(`/proyectos/${project.id}`);
     } catch (e) {
       alert(e instanceof AuthError ? "Clave de proyectos incorrecta." : "No se pudo enviar a Proyectos: " + e.message);
@@ -1921,7 +2021,7 @@ export default function QuoteView() {
   const t = quote.totals;
   const info = projectInfo(quote, liveUf);
   const descLabel = info.isCasa ? "Casa" : "Módulo";
-  const headerLine = `Valor establecido "llave en mano" de ${C.modUf} UF por metro cuadrado. UF al día: ${fmt(liveUf)}`;
+  const headerLine = `Valor establecido "llave en mano" de ${fmtUf(ufM2De(quote))} UF por metro cuadrado. UF al día: ${fmt(liveUf)}`;
   const clientLocation = quote.comuna ? `${quote.comuna.nombre}, ${quote.comuna.region}` : "";
 
   return (
@@ -2031,14 +2131,51 @@ export default function QuoteView() {
           <div className="header-cols" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 20 }}>
             <div style={{ flex: "1 1 auto", fontSize: 13, lineHeight: 1.7 }}>
               <div>Valor establecido <strong>"llave en mano"</strong></div>
-              <div>de <strong>{C.modUf} UF</strong> por metro cuadrado.</div>
+              {editingHeader ? (
+                <div className="no-print" style={{ display: "flex", alignItems: "center", gap: 6, margin: "2px 0" }}>
+                  de
+                  <input
+                    value={tempUf}
+                    onChange={(e) => setTempUf(e.target.value.replace(/[^0-9.,]/g, ""))}
+                    inputMode="decimal"
+                    autoFocus
+                    style={{ width: 64, padding: "3px 6px", fontSize: 13, fontWeight: 700, borderRadius: 6, border: "none", textAlign: "center", fontFamily: font }}
+                  />
+                  UF por metro cuadrado.
+                </div>
+              ) : (
+                <div>de <strong>{fmtUf(ufM2De(quote))} UF</strong> por metro cuadrado.</div>
+              )}
               <div>UF al día: {fmt(liveUf)}</div>
             </div>
             <div className="header-meta" style={{ flexShrink: 0, textAlign: "right", fontSize: 13, lineHeight: 1.8 }}>
               <div><strong>Fecha:</strong> {fmtDate(quote.createdAt)}</div>
-              <div><strong>Validez:</strong> {quote.validez}</div>
+              {editingHeader ? (
+                <div className="no-print" style={{ display: "flex", alignItems: "center", gap: 6, justifyContent: "flex-end" }}>
+                  <strong>Validez:</strong>
+                  <input
+                    value={tempValidez}
+                    onChange={(e) => setTempValidez(e.target.value)}
+                    style={{ width: 100, padding: "3px 6px", fontSize: 13, borderRadius: 6, border: "none", fontFamily: font }}
+                  />
+                </div>
+              ) : (
+                <div><strong>Validez:</strong> {quote.validez}</div>
+              )}
             </div>
           </div>
+          {!isShared && (
+            <div className="no-print" style={{ display: "flex", gap: 6, justifyContent: "flex-end", marginTop: 10 }}>
+              {editingHeader ? (
+                <>
+                  <button onClick={cancelHeader} style={{ background: "transparent", border: "1px solid rgba(255,255,255,0.4)", color: "#fff", padding: "4px 12px", borderRadius: 6, cursor: "pointer", fontSize: 11, fontFamily: font, fontWeight: 600 }}>Cancelar</button>
+                  <button onClick={saveHeader} style={{ background: B.green, border: "none", color: "#1A1A1A", padding: "4px 12px", borderRadius: 6, cursor: "pointer", fontSize: 11, fontFamily: font, fontWeight: 700 }}>Guardar</button>
+                </>
+              ) : (
+                <button onClick={openHeaderEdit} style={{ background: "transparent", border: "1px solid rgba(255,255,255,0.4)", color: "#fff", padding: "4px 12px", borderRadius: 6, cursor: "pointer", fontSize: 11, fontFamily: font, fontWeight: 600 }}>Editar</button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Body — identical to PDF */}
@@ -2556,6 +2693,9 @@ export default function QuoteView() {
               onEdit={() => setContractGenerated(false)}
               shareFullEmail={shareFullEmail}
               sendingFullEmail={sendingFullEmail}
+              puedeEditar={!isShared}
+              onGuardarEditado={(html) => { const ahora = Date.now(); saveEdits({ contratoEditado: { html, fecha: ahora }, updatedAt: ahora }, false); }}
+              onRestaurar={() => saveEdits({ contratoEditado: null })}
             />
           )}
         </motion.div>
@@ -2581,8 +2721,8 @@ export default function QuoteView() {
           </svg>
           {sendingProject
             ? "Enviando a Proyectos..."
-            : quote.projectId
-              ? "Ver en Proyectos"
+            : quote.projectSyncedAt
+              ? (quote.updatedAt || 0) > quote.projectSyncedAt ? "Actualizar en Proyectos (nueva versión)" : "Ver en Proyectos"
               : contratoCompleto ? "Enviar a Proyectos" : "Enviar a Proyectos (falta completar contrato)"}
         </button>
         {quote.status === "listo" && (

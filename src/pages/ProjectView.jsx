@@ -3,6 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { P, font, fontHeading, genId } from "../data/constants";
 import { Line, Section, Divider } from "../components/ui";
 import ProjectsKeyGate from "../components/ProjectsKeyGate";
+import DocFrame, { serializarDocumento } from "../components/DocFrame";
 import { projectsApi, projectsKey, AuthError, STATUS, totalAdicionales, totalLogistica } from "../lib/projects";
 import { buildProjectDocs, buildDatosProyecto, conDatosProyecto, buildCostos } from "./QuoteView";
 import { useUf } from "../lib/uf";
@@ -11,57 +12,8 @@ const btn = (bg, color, border = "none") => ({
   background: bg, color, border, padding: "8px 12px", borderRadius: 8, fontSize: 12, fontWeight: 700, fontFamily: font, cursor: "pointer",
 });
 
-// Las animaciones .reveal del documento dependen de un script que no corre en el iframe (sandbox sin scripts).
-const FIX_ID = "hn-doc-fix";
-const FIX_CSS = `<style id="${FIX_ID}">.reveal{opacity:1!important;transform:none!important}</style>`;
-
-function DocFrame({ html, editing, frameRef }) {
-  const [height, setHeight] = useState(700);
-  const observer = useRef(null);
-  const fit = () => {
-    const d = frameRef.current?.contentDocument;
-    if (d?.body) setHeight(d.body.scrollHeight + 4);
-  };
-  const onLoad = () => {
-    const d = frameRef.current?.contentDocument;
-    if (!d) return;
-    if (!d.getElementById(FIX_ID)) d.head.insertAdjacentHTML("beforeend", FIX_CSS);
-    // min-height:100vh del documento haría crecer el iframe sin fin al ajustar su altura.
-    d.body.style.minHeight = "0";
-    d.designMode = editing ? "on" : "off";
-    observer.current?.disconnect();
-    observer.current = new ResizeObserver(fit);
-    observer.current.observe(d.body);
-    fit();
-  };
-  useEffect(() => () => observer.current?.disconnect(), []);
-  useEffect(() => {
-    const d = frameRef.current?.contentDocument;
-    if (d && d.readyState === "complete") d.designMode = editing ? "on" : "off";
-  }, [editing]);
-  return (
-    <iframe
-      ref={frameRef}
-      title="documento"
-      srcDoc={html}
-      onLoad={onLoad}
-      sandbox="allow-same-origin allow-modals"
-      style={{
-        width: "100%", height, border: `1px solid ${P.border}`, borderRadius: 8, background: "#fff", display: "block",
-        outline: editing ? `3px solid ${P.accent}` : "none", outlineOffset: 2,
-      }}
-    />
-  );
-}
-
 const hoy = () => new Date().toISOString().slice(0, 10);
 const fechaHora = (ts) => new Date(ts).toLocaleString("es-CL", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-
-function serializar(frame) {
-  const d = frame.contentDocument;
-  d.getElementById(FIX_ID)?.remove();
-  return "<!DOCTYPE html>\n" + d.documentElement.outerHTML;
-}
 
 function descargar(html, nombre) {
   const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
@@ -94,6 +46,7 @@ export default function ProjectView() {
   const [saveState, setSaveState] = useState("saved");
   const [editando, setEditando] = useState(false);
   const [contratoKey, setContratoKey] = useState(0);
+  const [verIdx, setVerIdx] = useState(0);
   const dirty = useRef(false);
   const pRef = useRef(null);
   const presFrame = useRef(null);
@@ -170,8 +123,12 @@ export default function ProjectView() {
 
   const change = (fn) => { dirty.current = true; setP((prev) => fn(prev)); };
 
-  const doc = p.documentos?.[0];
-  const contratoHtml = p.contratoEditado?.html || doc?.contratoHtml || "";
+  const documentos = p.documentos || [];
+  const doc = documentos[verIdx] || documentos[0];
+  const esUltima = doc === documentos[0];
+  // Solo la última versión tiene contrato editable; las anteriores se muestran tal como se enviaron.
+  const contratoHtml = (esUltima && p.contratoEditado?.html) || doc?.contratoHtml || "";
+  const verVersion = (i) => { setVerIdx(i); setEditando(false); setContratoKey((k) => k + 1); };
   const safe = (p.cliente?.nombre || "cliente").replace(/[^\w\s]/g, "").replace(/\s+/g, "-").toLowerCase();
   const precio = p.contrato?.precioNeto || 0;
   const tAdic = totalAdicionales(p);
@@ -179,7 +136,7 @@ export default function ProjectView() {
   const datosProyecto = () => buildDatosProyecto(p.quoteSnapshot || {}, p.quoteSnapshot?.contractData, doc?.presupuestoHtml, contratoHtml);
 
   const guardarContrato = () => {
-    const html = serializar(contFrame.current);
+    const html = serializarDocumento(contFrame.current);
     change((prev) => ({ ...prev, contratoEditado: { html, fecha: Date.now() }, contratoNuevoPendiente: false }));
     setEditando(false);
   };
@@ -263,12 +220,39 @@ export default function ProjectView() {
         <Line label="Total proyecto" value={precio + tAdic + tLog} bold />
       </Section>
 
+      {documentos.length > 1 && (
+        <Section title="Versiones">
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {documentos.map((d, i) => {
+              const activa = d === doc;
+              return (
+                <button
+                  key={d.id || i}
+                  onClick={() => verVersion(i)}
+                  style={{
+                    ...btn(activa ? "#2A4A47" : "transparent", activa ? "#fff" : P.text, `1px solid ${activa ? "#2A4A47" : P.border}`),
+                    fontWeight: activa ? 700 : 600,
+                  }}
+                >
+                  Versión {documentos.length - i}{i === 0 ? " (última)" : ""} · {d.nombre} · {new Date(d.fecha).toLocaleDateString("es-CL", { day: "2-digit", month: "short" })}
+                </button>
+              );
+            })}
+          </div>
+          {!esUltima && (
+            <div style={{ fontSize: 12, color: "#92400E", fontFamily: font, marginTop: 10 }}>
+              Estás viendo una versión anterior, tal como se envió. Solo la última versión se puede editar.
+            </div>
+          )}
+        </Section>
+      )}
+
       {/* Presupuesto exacto */}
       <Section title="Presupuesto">
         {doc?.presupuestoHtml ? (
           <>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
-              <div style={{ fontSize: 12, color: P.textMuted, fontFamily: font }}>Versión enviada el {fechaHora(doc.fecha)}</div>
+              <div style={{ fontSize: 12, color: P.textMuted, fontFamily: font }}>Versión {documentos.length - documentos.indexOf(doc)} enviada el {fechaHora(doc.fecha)}</div>
               <div style={{ display: "flex", gap: 6 }}>
                 <button onClick={() => abrirEnPestana(doc.presupuestoHtml)} style={btn(P.cardAlt, P.text, `1px solid ${P.border}`)}>Abrir</button>
                 <button onClick={() => presFrame.current?.contentWindow.print()} style={btn(P.cardAlt, P.text, `1px solid ${P.border}`)}>Imprimir / PDF</button>
@@ -297,7 +281,7 @@ export default function ProjectView() {
               <div style={{ fontSize: 12, fontFamily: font, color: p.contratoEditado ? P.accent : P.textMuted, fontWeight: p.contratoEditado ? 700 : 400 }}>
                 {editando
                   ? "Editando: haz clic en el texto del contrato para modificarlo"
-                  : p.contratoEditado ? `Versión final editada el ${fechaHora(p.contratoEditado.fecha)}` : `Original enviado el ${fechaHora(doc.fecha)}`}
+                  : esUltima && p.contratoEditado ? `Versión final editada el ${fechaHora(p.contratoEditado.fecha)}` : `Original enviado el ${fechaHora(doc.fecha)}`}
               </div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 {editando ? (
@@ -307,8 +291,8 @@ export default function ProjectView() {
                   </>
                 ) : (
                   <>
-                    <button onClick={() => setEditando(true)} style={btn("#2A4A47", "#fff")}>Editar contrato</button>
-                    {p.contratoEditado && <button onClick={restaurarOriginal} style={btn("transparent", P.warn, `1px solid ${P.warn}`)}>Volver al original</button>}
+                    {esUltima && <button onClick={() => setEditando(true)} style={btn("#2A4A47", "#fff")}>Editar contrato</button>}
+                    {esUltima && p.contratoEditado && <button onClick={restaurarOriginal} style={btn("transparent", P.warn, `1px solid ${P.warn}`)}>Volver al original</button>}
                     <button onClick={() => contFrame.current?.contentWindow.print()} style={btn(P.cardAlt, P.text, `1px solid ${P.border}`)}>Imprimir / PDF</button>
                     <button onClick={() => descargar(conDatosProyecto(contratoHtml, datosProyecto()), `contrato-${safe}-${p.quoteNumber || ""}.html`)} style={btn(P.accent, "#fff")}>Descargar</button>
                   </>

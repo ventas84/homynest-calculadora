@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { P, font, fontHeading, fmt, fmtDate, genId } from "../data/constants";
 import { TextInput } from "../components/ui";
 import { storage, cloudStorage } from "../lib/storage";
+import { projectIdFor } from "../lib/projects";
 
 const statusColors = {
   borrador: { bg: "#FEF3C7", text: "#92400E", label: "Borrador" },
@@ -50,7 +51,8 @@ export default function QuotesList() {
     const label = prompt("Nombre de la versión:", (q.versionLabel ? q.versionLabel.replace(/\d+$/, (m) => +m + 1) : "Volumen 2"));
     if (label === null) return;
     const newId = genId();
-    const copy = { ...q, id: newId, quoteNumber: storage.nextNumber(), createdAt: Date.now(), updatedAt: Date.now(), status: "borrador", versionLabel: label || "" };
+    // La nueva versión pertenece al mismo proyecto que la original.
+    const copy = { ...q, id: newId, quoteNumber: storage.nextNumber(), createdAt: Date.now(), updatedAt: Date.now(), status: "borrador", versionLabel: label || "", projectId: q.projectId || projectIdFor(q.id) };
     storage.save(copy);
     setQuotes(storage.list());
     navigate(`/editar/${newId}`);
