@@ -17,3 +17,19 @@ export function buscarComunaPorNombre(lugar) {
   if (!m) m = COMUNAS.find(c => { const cn = norm(c.nombre); return cn.includes(ln) || ln.includes(cn); });
   return m || null;
 }
+
+// Mismas reglas de la planilla de comunas: transporte $2.500 por km desde Pucón, izaje $500.000,
+// y Maripi $1.800 por km sobre los primeros 100 km (descuento si está a menos de 100 km).
+export const TRANSPORTE_POR_KM = 2500;
+export const IZAJE_COMUNA = 500000;
+export const MARIPI_POR_KM = 1800;
+
+/** Logística de un lugar que no está en la lista, con los km calculados en el mapa. */
+export function comunaDesdeKm({ nombre, km, region = "", detalle = "", lat = null, lon = null }) {
+  const k = Math.max(0, Math.round(Number(km) || 0));
+  return {
+    nombre, km: k, region, izaje: IZAJE_COMUNA, transporte: k * TRANSPORTE_POR_KM,
+    descKm: k - 100, maripi: (k - 100) * MARIPI_POR_KM,
+    calculado: true, detalle, lat, lon,
+  };
+}

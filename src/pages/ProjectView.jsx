@@ -4,6 +4,7 @@ import { P, font, fontHeading, genId } from "../data/constants";
 import { Line, Section, Divider } from "../components/ui";
 import ProjectsKeyGate from "../components/ProjectsKeyGate";
 import DocFrame, { serializarDocumento } from "../components/DocFrame";
+import { versionImprimible, imprimirHTML } from "../lib/imprimible";
 import { projectsApi, projectsKey, AuthError, STATUS, totalAdicionales, totalLogistica } from "../lib/projects";
 import { buildProjectDocs, buildDatosProyecto, conDatosProyecto, buildCostos } from "./QuoteView";
 import { useUf } from "../lib/uf";
@@ -255,10 +256,10 @@ export default function ProjectView() {
               <div style={{ fontSize: 12, color: P.textMuted, fontFamily: font }}>Versión {documentos.length - documentos.indexOf(doc)} enviada el {fechaHora(doc.fecha)}</div>
               <div style={{ display: "flex", gap: 6 }}>
                 <button onClick={() => abrirEnPestana(doc.presupuestoHtml)} style={btn(P.cardAlt, P.text, `1px solid ${P.border}`)}>Abrir</button>
-                <button onClick={() => presFrame.current?.contentWindow.print()} style={btn(P.cardAlt, P.text, `1px solid ${P.border}`)}>Imprimir / PDF</button>
-                <button onClick={() => descargar(conDatosProyecto(doc.presupuestoHtml, datosProyecto()), `presupuesto-${safe}-${p.quoteNumber || ""}.html`)} style={btn(P.accent, "#fff")}>Descargar</button>
+                <button onClick={() => imprimirHTML(versionImprimible(doc.presupuestoHtml))} title="Sin fotos y con tonos suaves" style={btn(P.cardAlt, P.text, `1px solid ${P.border}`)}>Imprimir / PDF</button>
+                <button onClick={() => descargar(conDatosProyecto(versionImprimible(doc.presupuestoHtml), datosProyecto()), `presupuesto-${safe}-${p.quoteNumber || ""}.html`)} title="Sin fotos y con tonos suaves, para imprimir" style={btn(P.accent, "#fff")}>Descargar</button>
                 <button
-                  onClick={() => descargar(conDatosProyecto(doc.presupuestoHtml, { ...datosProyecto(), costos: buildCostos(p.quoteSnapshot || {}) }), `proyecto-cerrado-${safe}-${p.quoteNumber || ""}.html`)}
+                  onClick={() => descargar(conDatosProyecto(versionImprimible(doc.presupuestoHtml), { ...datosProyecto(), costos: buildCostos(p.quoteSnapshot || {}) }), `proyecto-cerrado-${safe}-${p.quoteNumber || ""}.html`)}
                   title="Incluye costos internos. No enviar al cliente."
                   style={btn("#2A4A47", "#fff")}
                 >

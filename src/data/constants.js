@@ -31,8 +31,11 @@ export const C = {
   vent54: 2200000,
   hoja: 400000,
   apoyo: 180000,
-  viaticos: 200000,
-  terrazaMt2: 85000,
+  viaticos: 300000,
+  descPuerta: 180000, // descuento a Maripi por módulo: la puerta de acceso no la pone él
+  izajeFijo: 300000,  // izaje con camión pluma, fijo por proyecto
+  terrazaMt2: 80000,       // costo fabricación terraza por m²
+  terrazaVentaMt2: 100000, // precio de venta terraza por m²
   casaUf: 18,
   modUf: 17,
   uf: 40859,
@@ -49,7 +52,7 @@ export const PRESETS = [
       cant50: 0, val50: 750000, inclEstruct: false, valEstruct: 800000, inclDescMuro: false, valDescMuro: 300000,
       inclCocina: true, valCocina: 380000, banos: 1, valBano: 100000,
       inclVent: true, valVent: 1300000, inclHoja: true, valHoja: 300000,
-      inclApoyos: true, valApoyo: 180000, cantApoyos: 1, viaticos: 200000,
+      inclApoyos: true, valApoyo: 180000, cantApoyos: 1, viaticos: 300000,
       precio: 13500000,
     },
   },
@@ -63,7 +66,7 @@ export const PRESETS = [
       cant50: 0, val50: 750000, inclEstruct: false, valEstruct: 800000, inclDescMuro: false, valDescMuro: 300000,
       inclCocina: true, valCocina: 380000, banos: 1, valBano: 100000,
       inclVent: true, valVent: 1300000, inclHoja: true, valHoja: 300000,
-      inclApoyos: true, valApoyo: 180000, cantApoyos: 1, viaticos: 200000,
+      inclApoyos: true, valApoyo: 180000, cantApoyos: 1, viaticos: 300000,
       precio: 16000000,
     },
   },
@@ -77,7 +80,7 @@ export const PRESETS = [
       cant50: 0, val50: 750000, inclEstruct: false, valEstruct: 800000, inclDescMuro: false, valDescMuro: 300000,
       inclCocina: true, valCocina: 380000, banos: 1, valBano: 100000,
       inclVent: true, valVent: 1300000, inclHoja: true, valHoja: 300000,
-      inclApoyos: true, valApoyo: 180000, cantApoyos: 1, viaticos: 200000,
+      inclApoyos: true, valApoyo: 180000, cantApoyos: 1, viaticos: 300000,
       precio: 17000000,
     },
   },
@@ -91,7 +94,7 @@ export const PRESETS = [
       cant50: 0, val50: 750000, inclEstruct: false, valEstruct: 800000, inclDescMuro: false, valDescMuro: 300000,
       inclCocina: true, valCocina: 380000, banos: 1, valBano: 100000,
       inclVent: true, valVent: 1800000, inclHoja: true, valHoja: 400000,
-      inclApoyos: true, valApoyo: 180000, cantApoyos: 2, viaticos: 200000,
+      inclApoyos: true, valApoyo: 180000, cantApoyos: 2, viaticos: 300000,
       precio: 21500000,
     },
   },
@@ -105,7 +108,7 @@ export const PRESETS = [
       cant50: 0, val50: 750000, inclEstruct: false, valEstruct: 800000, inclDescMuro: false, valDescMuro: 300000,
       inclCocina: true, valCocina: 380000, banos: 1, valBano: 100000,
       inclVent: true, valVent: 1800000, inclHoja: true, valHoja: 400000,
-      inclApoyos: true, valApoyo: 180000, cantApoyos: 2, viaticos: 200000,
+      inclApoyos: true, valApoyo: 180000, cantApoyos: 2, viaticos: 300000,
       precio: 23450000,
     },
   },
@@ -119,7 +122,7 @@ export const PRESETS = [
       cant50: 0, val50: 750000, inclEstruct: false, valEstruct: 800000, inclDescMuro: false, valDescMuro: 300000,
       inclCocina: true, valCocina: 380000, banos: 1, valBano: 100000,
       inclVent: true, valVent: 2200000, inclHoja: true, valHoja: 400000,
-      inclApoyos: true, valApoyo: 180000, cantApoyos: 2, viaticos: 200000,
+      inclApoyos: true, valApoyo: 180000, cantApoyos: 2, viaticos: 300000,
       precio: 31000000,
     },
   },
@@ -133,7 +136,7 @@ export const PRESETS = [
       cant50: 0, val50: 750000, inclEstruct: true, valEstruct: 800000, inclDescMuro: false, valDescMuro: 300000,
       inclCocina: true, valCocina: 400000, banos: 1, valBano: 150000,
       inclVent: true, valVent: 2500000, inclHoja: true, valHoja: 400000,
-      inclApoyos: true, valApoyo: 180000, cantApoyos: 2, viaticos: 200000,
+      inclApoyos: true, valApoyo: 180000, cantApoyos: 2, viaticos: 300000,
       precio: 31000000,
     },
   },
@@ -147,7 +150,7 @@ export const PRESETS = [
       cant50: 0, val50: 750000, inclEstruct: false, valEstruct: 800000, inclDescMuro: false, valDescMuro: 300000,
       inclCocina: true, valCocina: 380000, banos: 2, valBano: 100000,
       inclVent: true, valVent: 2200000, inclHoja: true, valHoja: 400000,
-      inclApoyos: true, valApoyo: 180000, cantApoyos: 3, viaticos: 200000,
+      inclApoyos: true, valApoyo: 180000, cantApoyos: 3, viaticos: 300000,
       precio: 35000000,
     },
   },
@@ -196,6 +199,14 @@ export const DEFAULT_TERMS_CASA = [
   "No considera cálculo estructural.",
   "No considera pago de derechos municipales.",
   "No considera proyectos de especialidades (T1 (luz), TC6 (gas), factibilidad de Agua y Alcantarillado).",
+];
+
+export const DEFAULT_TERMS_ADIC = [
+  "Valores netos, no incluyen IVA.",
+  "El plazo de ejecución se coordina según el calendario de obra.",
+  "No considera permisos ni derechos municipales.",
+  "No considera proyectos de especialidades ni trámites ante empresas de servicios, salvo que se indique en el detalle.",
+  "Valores considerados para obras en las regiones de la Araucanía y Los Ríos. Fuera de esa zona se debe considerar un adicional por transporte y viáticos.",
 ];
 
 export const DEFAULT_HEADER_TEXT =

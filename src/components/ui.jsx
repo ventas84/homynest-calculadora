@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { P, font, fontHeading, fmtNum, PRESETS } from "../data/constants";
-import { COMUNAS } from "../data/comunas";
+import { COMUNAS, comunaDesdeKm } from "../data/comunas";
 
 export function MoneyInput({ label, value, onChange, suffix, note }) {
   const [raw, setRaw] = useState(fmtNum(value));
@@ -204,31 +204,71 @@ export function PresetChips({ active, onSelect }) {
   );
 }
 
+const normTxt = (t) => (t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
+
+/**
+ * Buscador de comuna de destino. Si el lugar no está en la lista de la planilla, lo busca en el mapa
+ * (OpenStreetMap) y calcula los km por carretera desde Pucón con las mismas reglas de la planilla.
+ */
 export function ComunaSearch({ selected, onSelect }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
+  const [buscando, setBuscando] = useState(false);
+  const [error, setError] = useState("");
+  const [opciones, setOpciones] = useState([]);
   const ref = useRef(null);
   const filtered = useMemo(() => {
     if (!query.trim()) return COMUNAS.slice(0, 15);
-    const q = query.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-    return COMUNAS.filter((c) =>
-      c.nombre.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").includes(q)
-    ).slice(0, 20);
+    const q = normTxt(query);
+    return COMUNAS.filter((c) => normTxt(c.nombre).includes(q)).slice(0, 20);
   }, [query]);
+  const exacta = filtered.some((c) => normTxt(c.nombre) === normTxt(query));
+  const puedeBuscar = query.trim().length >= 3 && !exacta;
   useEffect(() => {
     const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
   }, []);
+  useEffect(() => { setOpciones([]); setError(""); }, [query]);
+
+  const elegir = (c) => { onSelect(c); setQuery(c.nombre); setOpen(false); setOpciones([]); setError(""); };
+  const aComuna = (r) => comunaDesdeKm({
+    nombre: r.comuna && normTxt(r.comuna) !== normTxt(r.nombre) ? `${r.nombre} (${r.comuna})` : r.nombre,
+    km: r.km, region: r.region, detalle: r.detalle, lat: r.lat, lon: r.lon,
+  });
+  async function buscarEnMapa() {
+    setBuscando(true); setError(""); setOpciones([]);
+    try {
+      const r = await fetch(`/api/distancia?lugar=${encodeURIComponent(query.trim())}`);
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "No pude calcular la distancia.");
+      if (j.resultados.length === 1) elegir(aComuna(j.resultados[0]));
+      else setOpciones(j.resultados);
+    } catch (e) {
+      setError(e.message || "No pude calcular la distancia.");
+    } finally {
+      setBuscando(false);
+    }
+  }
+
+  const fila = {
+    padding: "10px 14px", cursor: "pointer", borderBottom: `1px solid ${P.border}`,
+    fontSize: 13, fontFamily: font, color: P.text, display: "flex", justifyContent: "space-between", gap: 10,
+    transition: "background .1s",
+  };
+  const hover = { onMouseEnter: (e) => (e.currentTarget.style.background = P.cardAlt), onMouseLeave: (e) => (e.currentTarget.style.background = "transparent") };
+  const mostrarLista = open && (filtered.length > 0 || puedeBuscar || opciones.length > 0 || error);
+
   return (
     <div ref={ref} style={{ position: "relative", marginBottom: 16 }}>
       <label style={{ display: "block", fontSize: 13, color: P.primaryDark, marginBottom: 6, fontFamily: font, fontWeight: 600 }}>Comuna de destino</label>
       <input
         type="text"
-        placeholder="Buscar comuna..."
+        placeholder="Buscar comuna o lugar..."
         value={open ? query : selected ? selected.nombre : query}
         onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
         onFocus={() => setOpen(true)}
+        onKeyDown={(e) => { if (e.key === "Enter" && puedeBuscar && !filtered.length && !buscando) buscarEnMapa(); }}
         style={{
           width: "100%", padding: "10px 12px", fontSize: 14, fontFamily: font, fontWeight: 500,
           color: P.text, background: P.inputBg, border: `1px solid ${P.border}`, borderRadius: 8,
@@ -236,32 +276,45 @@ export function ComunaSearch({ selected, onSelect }) {
           boxShadow: "inset 0 1px 2px rgba(15,23,42,.05)", transition: "border-color .15s",
         }}
       />
-      {open && filtered.length > 0 && (
+      {mostrarLista && (
         <div
           style={{
-            position: "absolute", top: "100%", left: 0, right: 0, zIndex: 50, maxHeight: 240, overflowY: "auto",
+            position: "absolute", top: "100%", left: 0, right: 0, zIndex: 50, maxHeight: 280, overflowY: "auto",
             background: P.card, border: `1px solid ${P.border}`, borderRadius: 10, marginTop: 4,
             boxShadow: P.shadowLg,
           }}
         >
           {filtered.map((c) => (
-            <div
-              key={c.nombre}
-              onClick={() => { onSelect(c); setQuery(c.nombre); setOpen(false); }}
-              style={{
-                padding: "10px 14px", cursor: "pointer", borderBottom: `1px solid ${P.border}`,
-                fontSize: 13, fontFamily: font, color: P.text, display: "flex", justifyContent: "space-between",
-                transition: "background .1s",
-              }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = P.cardAlt)}
-              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-            >
+            <div key={c.nombre} onClick={() => elegir(c)} style={fila} {...hover}>
               <span style={{ fontWeight: 500 }}>{c.nombre}</span>
               <span style={{ color: P.textMuted, fontSize: 12 }}>{fmtNum(c.km)} km · {c.region}</span>
             </div>
           ))}
+          {opciones.map((r, i) => (
+            <div key={`op${i}`} onClick={() => elegir(aComuna(r))} style={fila} {...hover}>
+              <span style={{ fontWeight: 500 }}>{r.detalle}</span>
+              <span style={{ color: P.textMuted, fontSize: 12, whiteSpace: "nowrap" }}>{fmtNum(r.km)} km</span>
+            </div>
+          ))}
+          {puedeBuscar && !opciones.length ? (
+            <div onClick={() => !buscando && buscarEnMapa()} style={{ ...fila, color: P.primaryDark, fontWeight: 600 }} {...hover}>
+              <span>{buscando ? "Buscando en el mapa y calculando km…" : `¿No está en la lista? Buscar «${query.trim()}» en el mapa y calcular km desde Pucón`}</span>
+            </div>
+          ) : null}
+          {error ? <div style={{ ...fila, cursor: "default", color: P.danger || "#b91c1c" }}>{error}</div> : null}
         </div>
       )}
+      {selected?.calculado ? (
+        <div style={{ marginTop: 8, fontSize: 12, fontFamily: font, color: P.textDim, lineHeight: 1.45 }}>
+          No está en la lista de la planilla: km calculados por carretera desde Pucón (OpenStreetMap)
+          {selected.detalle ? <> para «{selected.detalle}»</> : null}. Transporte $2.500/km, izaje y Maripi con las reglas de la planilla. Revisa los km:
+          <input
+            type="number" min={0} aria-label="Kilómetros desde Pucón" value={selected.km}
+            onChange={(e) => onSelect(comunaDesdeKm({ ...selected, km: e.target.value }))}
+            style={{ width: 90, marginLeft: 8, padding: "4px 6px", fontSize: 13, fontFamily: font, border: `1px solid ${P.border}`, borderRadius: 6, background: P.inputBg, color: P.text }}
+          /> km
+        </div>
+      ) : null}
     </div>
   );
 }

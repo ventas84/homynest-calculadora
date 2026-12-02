@@ -34,6 +34,34 @@ export function ufM2De(quote) {
 }
 const fmtUf = (n) => String(n).replace(".", ",");
 
+const ARQ_DEFAULT = "Cristóbal Letelier G. — Patente 3-4240";
+const ubicacionDe = (quote) => (quote.comuna ? `${quote.comuna.nombre}, ${quote.comuna.region}` : "");
+
+// Textos del bloque PROYECTO / tabla del presupuesto: lo editado en quote.presupuestoEdit o lo calculado.
+export function textosPresupuesto(quote, info) {
+  const e = quote.presupuestoEdit || {};
+  return {
+    titulo: e.titulo ?? info.title,
+    ubicacion: e.ubicacion ?? ubicacionDe(quote),
+    construccion: e.construccion ?? "Homy Nest Studio",
+    arquitecto: e.arquitecto ?? ARQ_DEFAULT,
+    desc1: e.desc1 ?? `${info.isCasa ? "Casa" : "Módulo"} de ${quote.mt2} m² (${info.dims})`,
+    desc2: e.desc2 ?? `(${info.prog})`,
+    cantidad: e.cantidad ?? "1",
+    precioTabla: e.precioTabla ?? info.precioTabla,
+  };
+}
+
+// "de 27.5 m²" va en negrita, como en el texto calculado.
+const descHTML = (s) => escapeHTML(s).replace(/(\d+(?:[.,]\d+)?\s*m²)/, "<strong>$1</strong>");
+
+// Sin editar se mantiene el formato original de dos líneas en los documentos.
+const arquitectoHTML = (tx) => (tx.arquitecto === ARQ_DEFAULT
+  ? `<div><strong>Arquitecto:</strong> Cristóbal Letelier G.</div>\n        <div style="padding-left:84px">Patente 3-4240</div>`
+  : `<div><strong>Arquitecto:</strong> ${escapeHTML(tx.arquitecto)}</div>`);
+
+const PROYECTOS_CERRADOS_URL = "https://proyectos-homynest.vercel.app";
+
 function reconstructCompactQuote(compact) {
   const mt2 = compact.m || 18;
   const presetMt2 = [
@@ -125,9 +153,35 @@ function BoldHeaderText({ text }) {
   return <>{parts}</>;
 }
 
+// Cotización sin módulos (terrazas, empalmes, etc.): la tabla lista cada partida.
+export const esAdicionales = (quote) => quote.quoteType === "adicionales";
+const totalPartidas = (quote) => (quote.partidas || []).reduce((s, p) => s + Math.round((p.cantidad || 0) * (p.precioUnit || 0)), 0);
+
+// Columna izquierda del encabezado verde de los documentos.
+function cabeceraHTML(quote, ufVal) {
+  if (esAdicionales(quote)) return `<div><strong>Presupuesto de proyectos adicionales</strong></div>\n<div>Valores netos (+ IVA).</div>`;
+  return `<div>Valor establecido <strong>"llave en mano"</strong></div>\n<div>de <strong>${fmtUf(ufM2De(quote))} UF</strong> por metro cuadrado.</div>\n<div>UF al día: ${fmt(ufVal)}</div>`;
+}
+
+const CLASES_TD = { desc: 'class="td-desc"', qty: 'class="td-qty"', price: 'class="td-price"' };
+
+// Filas de la tabla DESCRIPCIÓN / CANTIDAD / PRECIO NETO. attrs: atributos de cada <td> según el documento.
+function filasTablaHTML(quote, tx, attrs) {
+  const fila = (desc, cant, precio) => `<tr><td ${attrs.desc}>${desc}</td><td ${attrs.qty}>${cant}</td><td ${attrs.price}>${precio}</td></tr>`;
+  if (!esAdicionales(quote)) return fila(`${descHTML(tx.desc1)}<br>${escapeHTML(tx.desc2)}`, escapeHTML(tx.cantidad), fmt(tx.precioTabla));
+  return (quote.partidas || []).map((p) => fila(
+    escapeHTML(p.nombre).replace(/\r?\n/g, "<br>"),
+    escapeHTML(`${String(p.cantidad).replace(".", ",")} ${p.unidad || ""}`.trim()),
+    fmt(Math.round((p.cantidad || 0) * (p.precioUnit || 0))),
+  )).join("");
+}
+
 function projectInfo(quote, liveUf) {
   const ufVal = liveUf || C.uf;
   const items = quote.items || {};
+  if (esAdicionales(quote)) {
+    return { isAdic: true, title: (quote.modelName || "Proyectos adicionales").toUpperCase(), dims: "", prog: "", precioTabla: totalPartidas(quote) };
+  }
   const isCasa = quote.quoteType === "casa" && quote.casa;
   const totalMod = quote.totalModulos || 1;
   const mt2 = quote.mt2 || 0;
@@ -170,6 +224,7 @@ function buildStandaloneHTML(quote, liveUf) {
   const t = quote.totals;
   const ufVal = liveUf || C.uf;
   const info = projectInfo(quote, ufVal);
+  const tx = textosPresupuesto(quote, info);
   const headerLine = `Valor establecido "llave en mano" de ${fmtUf(ufM2De(quote))} UF por metro cuadrado. UF al día: ${fmt(ufVal)}`;
   const clientLoc = quote.comuna ? `${escapeHTML(quote.comuna.nombre)}, ${escapeHTML(quote.comuna.region)}` : "";
 
@@ -192,7 +247,7 @@ function buildStandaloneHTML(quote, liveUf) {
     : "";
 
   const zonaInc = esZonaIncluida(quote.comuna);
-  const logHTML = quote.comuna
+  const logHTML = quote.comuna && !esAdicionales(quote)
     ? zonaInc
       ? `<div class="logistics-box">
           <div class="section-title">LOGÍSTICA — ${escapeHTML(quote.comuna.nombre)}, ${escapeHTML(quote.comuna.region)}</div>
@@ -294,9 +349,7 @@ body{font-family:'Open Sans',-apple-system,sans-serif;background:#F5F1E8;padding
     <div class="header-divider"></div>
     <div class="header-cols">
       <div class="header-text">
-        <div>Valor establecido <strong>"llave en mano"</strong></div>
-        <div>de <strong>${fmtUf(ufM2De(quote))} UF</strong> por metro cuadrado.</div>
-        <div>UF al día: ${fmt(ufVal)}</div>
+        ${cabeceraHTML(quote, ufVal)}
       </div>
       <div class="header-meta">
         <div><strong>Fecha:</strong> ${escapeHTML(fmtDate(quote.createdAt))}</div>
@@ -308,25 +361,20 @@ body{font-family:'Open Sans',-apple-system,sans-serif;background:#F5F1E8;padding
     <div class="project reveal">
       <div class="project-row">
         <span class="project-label">PROYECTO:</span>
-        <span class="project-name">${escapeHTML(info.title)}</span>
+        <span class="project-name">${escapeHTML(tx.titulo)}</span>
       </div>
       <div class="project-details">
         <div><strong>Cliente:</strong> ${escapeHTML(quote.client.name)}</div>
-        ${clientLoc ? `<div><strong>Ubicación:</strong> ${clientLoc}</div>` : ""}
-        <div><strong>Construcción:</strong> Homy Nest Studio</div>
-        <div><strong>Arquitecto:</strong> Cristóbal Letelier G.</div>
-        <div style="padding-left:84px">Patente 3-4240</div>
+        ${tx.ubicacion ? `<div><strong>Ubicación:</strong> ${escapeHTML(tx.ubicacion)}</div>` : ""}
+        <div><strong>Construcción:</strong> ${escapeHTML(tx.construccion)}</div>
+        ${arquitectoHTML(tx)}
       </div>
     </div>
     <div class="table-sep"></div>
     <div class="budget-table reveal">
       <table>
         <thead><tr><th class="th-desc">DESCRIPCIÓN</th><th class="th-qty">CANTIDAD</th><th class="th-price">PRECIO NETO</th></tr></thead>
-        <tbody><tr>
-          <td class="td-desc">${descLabel} de <strong>${quote.mt2} m²</strong> (${escapeHTML(info.dims)})<br>(${escapeHTML(info.prog)})</td>
-          <td class="td-qty">1</td>
-          <td class="td-price">${fmt(info.precioTabla)}</td>
-        </tr></tbody>
+        <tbody>${filasTablaHTML(quote, tx, CLASES_TD)}</tbody>
       </table>
     </div>
     <div class="price-section reveal">
@@ -487,7 +535,7 @@ const NOMBRES_MODULO = {
 export function buildCostos(quote) {
   const it = quote.items;
   // Las cotizaciones de casa guardan items: {} (no lo omiten).
-  if (!it || quote.quoteType === "casa") return null;
+  if (!it || quote.quoteType === "casa" || esAdicionales(quote)) return null;
   const b = quote.totals?.breakdown || {};
   const r = (n) => (n == null ? null : Math.round(n));
   return {
@@ -550,6 +598,7 @@ export function buildFullDocumentHTML(quote, contractData, liveUf, parte = "todo
   const conContrato = parte !== "presupuesto";
   const t = quote.totals;
   const info = projectInfo(quote, liveUf);
+  const tx = textosPresupuesto(quote, info);
   const ufVal = liveUf || C.uf;
   const clientName = quote.client.name || "";
   const precio = t.precio;
@@ -575,7 +624,7 @@ export function buildFullDocumentHTML(quote, contractData, liveUf, parte = "todo
         <div class="note">* Estos ítems se cotizan por separado del presupuesto principal.</div>
       </div>` : "";
 
-  const logHTML = quote.comuna
+  const logHTML = quote.comuna && !esAdicionales(quote)
     ? zonaInc
       ? `<div class="logistics-box">
           <div class="section-title">LOGÍSTICA — ${escapeHTML(quote.comuna.nombre)}, ${escapeHTML(quote.comuna.region)}</div>
@@ -730,9 +779,7 @@ ${conPresupuesto ? `
     <div class="header-divider"></div>
     <div class="header-cols">
       <div class="header-text">
-        <div>Valor establecido <strong>"llave en mano"</strong></div>
-        <div>de <strong>${fmtUf(ufM2De(quote))} UF</strong> por metro cuadrado.</div>
-        <div>UF al día: ${fmt(ufVal)}</div>
+        ${cabeceraHTML(quote, ufVal)}
       </div>
       <div class="header-meta">
         <div><strong>Fecha:</strong> ${escapeHTML(fmtDate(quote.createdAt))}</div>
@@ -744,20 +791,19 @@ ${conPresupuesto ? `
     <div class="project reveal">
       <div class="project-row">
         <span class="project-label">PROYECTO:</span>
-        <span class="project-name">${escapeHTML(info.title)}</span>
+        <span class="project-name">${escapeHTML(tx.titulo)}</span>
       </div>
       <div class="project-details">
         <div><strong>Cliente:</strong> ${escapeHTML(clientName)}</div>
-        ${clientLoc ? `<div><strong>Ubicación:</strong> ${clientLoc}</div>` : ""}
-        <div><strong>Construcción:</strong> Homy Nest Studio</div>
-        <div><strong>Arquitecto:</strong> Cristóbal Letelier G.</div>
-        <div style="padding-left:84px">Patente 3-4240</div>
+        ${tx.ubicacion ? `<div><strong>Ubicación:</strong> ${escapeHTML(tx.ubicacion)}</div>` : ""}
+        <div><strong>Construcción:</strong> ${escapeHTML(tx.construccion)}</div>
+        ${arquitectoHTML(tx)}
       </div>
     </div>
     <div class="table-sep"></div>
     <div class="budget-table reveal">
       <table><thead><tr><th class="th-desc">DESCRIPCIÓN</th><th class="th-qty">CANTIDAD</th><th class="th-price">PRECIO NETO</th></tr></thead>
-      <tbody><tr><td class="td-desc">${descLabel} de <strong>${quote.mt2} m²</strong> (${escapeHTML(info.dims)})<br>(${escapeHTML(info.prog)})</td><td class="td-qty">1</td><td class="td-price">${fmt(info.precioTabla)}</td></tr></tbody></table>
+      <tbody>${filasTablaHTML(quote, tx, CLASES_TD)}</tbody></table>
     </div>
     <div class="price-section reveal">
       <div class="price-line"></div>
@@ -935,6 +981,7 @@ setTimeout(()=>{document.querySelectorAll('.reveal').forEach(el=>el.classList.ad
 function buildEmailHTML(quote, contractData, liveUf, quoteUrl) {
   const t = quote.totals;
   const info = projectInfo(quote, liveUf);
+  const tx = textosPresupuesto(quote, info);
   const ufVal = liveUf || C.uf;
   const clientName = quote.client.name || "";
   const precio = t.precio;
@@ -963,7 +1010,7 @@ function buildEmailHTML(quote, contractData, liveUf, quoteUrl) {
         </td></tr>
       </table>` : "";
 
-  const logHTML = quote.comuna
+  const logHTML = quote.comuna && !esAdicionales(quote)
     ? zonaInc
       ? `<table width="100%" cellpadding="0" cellspacing="0" border="0" style="border:2px dashed #2A4A47;border-radius:12px;background:#F5F1E8;margin-bottom:32px">
           <tr><td style="padding:18px 20px">
@@ -1012,9 +1059,7 @@ function buildEmailHTML(quote, contractData, liveUf, quoteUrl) {
     <table width="100%" cellpadding="0" cellspacing="0" border="0">
       <tr>
         <td style="${F}font-size:13px;line-height:1.6;color:#fff" valign="top">
-          <div>Valor establecido <strong>"llave en mano"</strong></div>
-          <div>de <strong>${fmtUf(ufM2De(quote))} UF</strong> por metro cuadrado.</div>
-          <div>UF al día: ${fmt(ufVal)}</div>
+          ${cabeceraHTML(quote, ufVal)}
         </td>
         <td style="${F}font-size:13px;line-height:1.8;color:#fff;text-align:right" valign="top">
           <div><strong>Fecha:</strong> ${escapeHTML(fmtDate(quote.createdAt))}</div>
@@ -1027,14 +1072,13 @@ function buildEmailHTML(quote, contractData, liveUf, quoteUrl) {
   <tr><td style="padding:48px 44px">
     <div style="margin-bottom:14px">
       <div style="${F}font-size:12px;letter-spacing:0.1em;font-weight:800">PROYECTO:</div>
-      <div style="${F}font-size:21px;font-weight:900;letter-spacing:-0.01em">${escapeHTML(info.title)}</div>
+      <div style="${F}font-size:21px;font-weight:900;letter-spacing:-0.01em">${escapeHTML(tx.titulo)}</div>
     </div>
     <div style="${F}font-size:14px;color:#444;line-height:1.9">
       <div><strong>Cliente:</strong> ${escapeHTML(clientName)}</div>
-      ${clientLoc ? `<div><strong>Ubicación:</strong> ${clientLoc}</div>` : ""}
-      <div><strong>Construcción:</strong> Homy Nest Studio</div>
-      <div><strong>Arquitecto:</strong> Cristóbal Letelier G.</div>
-      <div style="padding-left:84px">Patente 3-4240</div>
+      ${tx.ubicacion ? `<div><strong>Ubicación:</strong> ${escapeHTML(tx.ubicacion)}</div>` : ""}
+      <div><strong>Construcción:</strong> ${escapeHTML(tx.construccion)}</div>
+      ${arquitectoHTML(tx)}
     </div>
 
     <div style="height:1px;background:#1A1A1A;margin:20px 0 24px"></div>
@@ -1045,11 +1089,7 @@ function buildEmailHTML(quote, contractData, liveUf, quoteUrl) {
         <th style="${F}padding:10px 8px;font-size:11px;letter-spacing:0.1em;font-weight:800;text-transform:uppercase;border-bottom:2px solid #1A1A1A;text-align:center;width:100px">CANTIDAD</th>
         <th style="${F}padding:10px 8px;font-size:11px;letter-spacing:0.1em;font-weight:800;text-transform:uppercase;border-bottom:2px solid #1A1A1A;text-align:right;width:140px">PRECIO NETO</th>
       </tr></thead>
-      <tbody><tr>
-        <td style="${F}padding:16px 8px;line-height:1.6;font-size:14px">${descLabel} de <strong>${quote.mt2} m²</strong> (${escapeHTML(info.dims)})<br>(${escapeHTML(info.prog)})</td>
-        <td style="${F}padding:16px 8px;text-align:center;font-size:14px">1</td>
-        <td style="${F}padding:16px 8px;text-align:right;font-size:14px;white-space:nowrap">${fmt(info.precioTabla)}</td>
-      </tr></tbody>
+      <tbody>${filasTablaHTML(quote, tx, { desc: `style="${F}padding:16px 8px;line-height:1.6;font-size:14px"`, qty: `style="${F}padding:16px 8px;text-align:center;font-size:14px"`, price: `style="${F}padding:16px 8px;text-align:right;font-size:14px;white-space:nowrap"` })}</tbody>
     </table>
 
     <div style="text-align:center;margin:40px 0">
@@ -1496,12 +1536,14 @@ function ContractDocument({ quote, contractData, liveUf, onBack, onEdit, shareFu
             )}
           </>
         )}
-        <button
-          onClick={onEdit}
-          style={{ flex: 1, background: P.cardAlt, color: P.text, border: `1px solid ${P.border}`, padding: "12px 16px", borderRadius: 8, fontSize: 13, fontWeight: 700, fontFamily: font, cursor: "pointer" }}
-        >
-          Editar datos
-        </button>
+        {puedeEditar && (
+          <button
+            onClick={onEdit}
+            style={{ flex: 1, background: P.cardAlt, color: P.text, border: `1px solid ${P.border}`, padding: "12px 16px", borderRadius: 8, fontSize: 13, fontWeight: 700, fontFamily: font, cursor: "pointer" }}
+          >
+            Editar datos
+          </button>
+        )}
         <button
           onClick={() => window.print()}
           style={{ flex: 1, background: B.darkGreen, color: "#fff", border: "none", padding: "12px 16px", borderRadius: 8, fontSize: 13, fontWeight: 700, fontFamily: font, cursor: "pointer" }}
@@ -1514,14 +1556,16 @@ function ContractDocument({ quote, contractData, liveUf, onBack, onEdit, shareFu
         >
           Descargar Presupuesto + Contrato
         </button>
-        <button
-          onClick={shareFullEmail}
-          disabled={sendingFullEmail}
-          style={{ flex: 1, background: "#4A90D9", color: "#fff", border: "none", padding: "12px 16px", borderRadius: 8, fontSize: 13, fontWeight: 700, fontFamily: font, cursor: sendingFullEmail ? "wait" : "pointer", opacity: sendingFullEmail ? 0.7 : 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
-          {sendingFullEmail ? "Creando borrador..." : `Enviar por Email${quote.client.email ? ` — ${quote.client.email}` : ""}`}
-        </button>
+        {puedeEditar && (
+          <button
+            onClick={shareFullEmail}
+            disabled={sendingFullEmail}
+            style={{ flex: 1, background: "#4A90D9", color: "#fff", border: "none", padding: "12px 16px", borderRadius: 8, fontSize: 13, fontWeight: 700, fontFamily: font, cursor: sendingFullEmail ? "wait" : "pointer", opacity: sendingFullEmail ? 0.7 : 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+            {sendingFullEmail ? "Creando borrador..." : `Enviar presupuesto y contrato por Email${quote.client.email ? ` — ${quote.client.email}` : ""}`}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -1544,6 +1588,7 @@ export default function QuoteView() {
   const [tempHeader, setTempHeader] = useState("");
   const [tempValidez, setTempValidez] = useState("");
   const [tempUf, setTempUf] = useState("");
+  const [formProyecto, setFormProyecto] = useState(null);
   const [contractData, setContractData] = useState({
     rut: "", direccion: "", ciudad: "Pucón", fechaContrato: new Date().toISOString().slice(0, 10), notas: "",
   });
@@ -1677,12 +1722,48 @@ export default function QuoteView() {
   const openHeaderEdit = () => { setTempUf(fmtUf(ufM2De(quote))); setTempValidez(quote.validez); setEditingHeader(true); };
   const saveHeader = () => {
     const uf = parseFloat(String(tempUf).replace(",", "."));
-    if (!(uf > 0)) { alert("Ingresa un valor de UF por m² válido."); return; }
-    const ufUpdate = quote.quoteType === "casa" ? { casa: { ...quote.casa, ufVenta: uf } } : { ufM2: uf };
+    if (!esAdicionales(quote) && !(uf > 0)) { alert("Ingresa un valor de UF por m² válido."); return; }
+    const ufUpdate = esAdicionales(quote) ? {} : quote.quoteType === "casa" ? { casa: { ...quote.casa, ufVenta: uf } } : { ufM2: uf };
     saveEdits({ ...ufUpdate, validez: tempValidez });
     setEditingHeader(false);
   };
   const cancelHeader = () => setEditingHeader(false);
+
+  const montoTexto = (n) => Math.round(n || 0).toLocaleString("es-CL");
+  const leerMonto = (s) => parseInt(String(s).replace(/\D/g, ""), 10) || 0;
+
+  const openProyectoEdit = () => {
+    const tx = textosPresupuesto(quote, projectInfo(quote, liveUf));
+    setFormProyecto({ ...tx, cliente: quote.client.name || "", precioTabla: montoTexto(tx.precioTabla), precioOferta: montoTexto(quote.totals.precio) });
+  };
+
+  const saveProyectoEdit = () => {
+    const f = formProyecto;
+    const precio = leerMonto(f.precioOferta);
+    if (!precio) { alert("Ingresa un precio oferta válido."); return; }
+    // Solo se guarda lo que difiere de lo calculado: así lo no editado sigue los cambios de la cotización.
+    const calculado = textosPresupuesto({ ...quote, presupuestoEdit: undefined }, projectInfo(quote, liveUf));
+    const edit = {};
+    ["titulo", "ubicacion", "construccion", "arquitecto", "desc1", "desc2", "cantidad"].forEach((k) => {
+      if (f[k].trim() !== String(calculado[k])) edit[k] = f[k].trim();
+    });
+    const precioTabla = leerMonto(f.precioTabla);
+    if (precioTabla !== Math.round(calculado.precioTabla)) edit.precioTabla = precioTabla;
+    const updates = { presupuestoEdit: edit, client: { ...quote.client, name: f.cliente.trim() || quote.client.name } };
+    if (precio !== quote.totals.precio) {
+      const costo = quote.totals.costoTotal || 0;
+      updates.totals = { ...quote.totals, precio, ganancia: precio - costo, margen: precio > 0 ? ((precio - costo) / precio) * 100 : 0 };
+      if (quote.casa) updates.casa = { ...quote.casa, precioOferta: precio };
+    }
+    saveEdits(updates);
+    setFormProyecto(null);
+  };
+
+  const restaurarProyecto = () => {
+    if (!confirm("¿Volver a los textos calculados del presupuesto? El cliente y el precio oferta no cambian.")) return;
+    saveEdits({ presupuestoEdit: undefined });
+    setFormProyecto(null);
+  };
 
   const handleImageUpload = (file, maxW = 1200) => new Promise((resolve) => {
     const reader = new FileReader();
@@ -1752,9 +1833,11 @@ export default function QuoteView() {
   };
 
   // Vercel rechaza bodies > 4,5 MB: si la galería no cabe, se envía sin ella pero con el plano.
-  const getShortUrl = async () => {
-    const { customGaleria, ...sinGaleria } = quote;
-    const intentos = customGaleria?.length ? [quote, sinGaleria, shareData] : [quote, shareData];
+  // extra: campos solo para el link (p. ej. contratoVisible al enviar presupuesto + contrato).
+  const getShortUrl = async (extra = {}) => {
+    const base = { ...quote, ...extra };
+    const { customGaleria, ...sinGaleria } = base;
+    const intentos = customGaleria?.length ? [base, sinGaleria, { ...shareData, ...extra }] : [base, { ...shareData, ...extra }];
     for (const payload of intentos) {
       try {
         const url = await postShare(payload);
@@ -1793,7 +1876,7 @@ export default function QuoteView() {
         : `\n🚚 *Logística ${quote.comuna.nombre}:* ${fmt(quote.totals.totalLog)} (aparte)`
       : "";
     const firstName = (quote.client.name || "").split(" ")[0];
-    const msg = `*Cotización HomyNest N° ${quote.quoteNumber || quote.id}*\n\nHola ${firstName},\n\nAdjunto tu cotización:\n\n📐 *Modelo:* ${quote.modelName}\n📏 *Superficie:* ${quote.mt2} m²\n💰 *Total:* ${total} + IVA${logLine}\n\n🔗 Ver presupuesto completo:\n${url}\n\nCualquier duda me avisas.\n\nSaludos,\n*Cristóbal Letelier*\nHomyNest`;
+    const msg = `*Cotización HomyNest N° ${quote.quoteNumber || quote.id}*\n\nHola ${firstName},\n\nAdjunto tu cotización:\n\n${esAdicionales(quote) ? `📐 *Proyecto:* ${quote.modelName}` : `📐 *Modelo:* ${quote.modelName}\n📏 *Superficie:* ${quote.mt2} m²`}\n💰 *Total:* ${total} + IVA${logLine}\n\n🔗 Ver presupuesto completo:\n${url}\n\nCualquier duda me avisas.\n\nSaludos,\n*Cristóbal Letelier*\nHomyNest`;
     const phone = quote.client.phone ? quote.client.phone.replace(/[^\d]/g, "") : "";
     window.open(phone ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank");
   };
@@ -1818,7 +1901,7 @@ export default function QuoteView() {
       const email = quote.client.email || "";
       const firstName = (quote.client.name || "").split(" ")[0];
       const subject = `Cotización HomyNest - ${quote.modelName}`;
-      const body = `Hola ${firstName},\n\nGracias por tu interés en HomyNest. Te comparto tu presupuesto personalizado:\n\nModelo: ${quote.modelName}\nSuperficie: ${quote.mt2} m²\nTotal: ${total} + IVA\n\nVer presupuesto completo:\n${url}\n\nQuedamos atentos a tus comentarios.\n\nSaludos,\nCristóbal Letelier - HomyNest\nventas@homynest.cl | www.homynest.cl`;
+      const body = `Hola ${firstName},\n\nGracias por tu interés en HomyNest. Te comparto tu presupuesto personalizado:\n\n${esAdicionales(quote) ? `Proyecto: ${quote.modelName}` : `Modelo: ${quote.modelName}\nSuperficie: ${quote.mt2} m²`}\nTotal: ${total} + IVA\n\nVer presupuesto completo:\n${url}\n\nQuedamos atentos a tus comentarios.\n\nSaludos,\nCristóbal Letelier - HomyNest\nventas@homynest.cl | www.homynest.cl`;
       window.open(`https://mail.google.com/mail/?view=cm&fs=1&tf=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`, "_blank");
     } finally {
       setSendingEmail(false);
@@ -1829,7 +1912,8 @@ export default function QuoteView() {
     setSendingFullEmail(true);
     const win = window.open("about:blank", "_blank");
     try {
-      const url = await getShortUrl();
+      // El link del mail muestra al cliente el botón "Ver Contrato".
+      const url = await getShortUrl({ contratoVisible: true, contractData });
       // Con contrato editado se adjunta el documento completo (presupuesto + contrato editado), no la versión de mail.
       const html = quote.contratoEditado?.html ? documentoCompleto(quote, contractData, liveUf) : buildEmailHTML(quote, contractData, liveUf, url);
       const htmlBase64 = btoa(unescape(encodeURIComponent(html)));
@@ -1851,7 +1935,7 @@ export default function QuoteView() {
         const email = quote.client.email || "";
         const firstName = (quote.client.name || "").split(" ")[0];
         const subject = `Presupuesto y Contrato HomyNest - ${quote.modelName}`;
-        const body = `Hola ${firstName},\n\nGracias por tu interés en HomyNest. Adjunto encontrarás tu presupuesto y contrato.\n\nModelo: ${quote.modelName}\nSuperficie: ${quote.mt2} m²\nTotal: ${total} + IVA\n\nVer presupuesto completo:\n${url}\n\nPor favor, revisa el documento adjunto y no dudes en contactarnos ante cualquier consulta.\n\nSaludos,\nCristóbal Letelier - HomyNest\nventas@homynest.cl | www.homynest.cl`;
+        const body = `Hola ${firstName},\n\nGracias por tu interés en HomyNest. Adjunto encontrarás tu presupuesto y contrato.\n\n${esAdicionales(quote) ? `Proyecto: ${quote.modelName}` : `Modelo: ${quote.modelName}\nSuperficie: ${quote.mt2} m²`}\nTotal: ${total} + IVA\n\nVer presupuesto completo:\n${url}\n\nPor favor, revisa el documento adjunto y no dudes en contactarnos ante cualquier consulta.\n\nSaludos,\nCristóbal Letelier - HomyNest\nventas@homynest.cl | www.homynest.cl`;
         if (win) {
           win.location.href = `https://mail.google.com/mail/?view=cm&fs=1&tf=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
         }
@@ -1870,6 +1954,31 @@ export default function QuoteView() {
   };
 
   const contratoCompleto = !!(contractData.rut && contractData.direccion);
+
+  // Presupuesto de adicionales → plataforma de proyectos cerrados, donde se elige el proyecto del cliente.
+  // Va en el #hash (no llega al servidor ni a los registros); la plataforma pide su contraseña para guardarlo.
+  const agregarAdicionalAProyecto = () => {
+    const partidas = (quote.partidas || []).map((p) => {
+      const cant = `${String(p.cantidad).replace(".", ",")} ${p.unidad || ""}`.trim();
+      const detalle = cant === "1 un" ? "" : `\n${cant} × ${fmt(p.precioUnit || 0)}`;
+      return { nombre: `${p.nombre}${detalle}`, monto: Math.round((p.cantidad || 0) * (p.precioUnit || 0)) };
+    });
+    const datos = {
+      v: 1,
+      cotizacion: quote.id,
+      numero: String(quote.quoteNumber || ""),
+      cliente: quote.client?.name || "",
+      nombre: quote.modelName || "Proyectos adicionales",
+      fecha: new Date(quote.updatedAt || quote.createdAt || Date.now()).toLocaleDateString("sv-SE", { timeZone: "America/Santiago" }),
+      monto: Math.round(quote.totals?.precio || 0),
+      partidas,
+    };
+    const bytes = new TextEncoder().encode(JSON.stringify(datos));
+    let bin = "";
+    bytes.forEach((b) => { bin += String.fromCharCode(b); });
+    const b64 = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    window.open(`${PROYECTOS_CERRADOS_URL}/agregar-adicional#d=${b64}`, "_blank", "noopener");
+  };
 
   const sendToProjects = async () => {
     if (!contratoCompleto) {
@@ -2020,6 +2129,8 @@ export default function QuoteView() {
 
   const t = quote.totals;
   const info = projectInfo(quote, liveUf);
+  const tx = textosPresupuesto(quote, info);
+  const adic = esAdicionales(quote);
   const descLabel = info.isCasa ? "Casa" : "Módulo";
   const headerLine = `Valor establecido "llave en mano" de ${fmtUf(ufM2De(quote))} UF por metro cuadrado. UF al día: ${fmt(liveUf)}`;
   const clientLocation = quote.comuna ? `${quote.comuna.nombre}, ${quote.comuna.region}` : "";
@@ -2070,7 +2181,7 @@ export default function QuoteView() {
         }
       `}</style>
 
-      <CinematicScroll quote={quote} />
+      {!adic && <CinematicScroll quote={quote} />}
 
       <motion.div
         initial={{ opacity: 0, y: 30 }}
@@ -2129,6 +2240,12 @@ export default function QuoteView() {
           </div>
           <div style={{ height: 1, background: "rgba(255,255,255,0.2)", margin: "0 0 16px" }} />
           <div className="header-cols" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 20 }}>
+            {adic ? (
+              <div style={{ flex: "1 1 auto", fontSize: 13, lineHeight: 1.7 }}>
+                <div><strong>Presupuesto de proyectos adicionales</strong></div>
+                <div>Valores netos (+ IVA).</div>
+              </div>
+            ) : (
             <div style={{ flex: "1 1 auto", fontSize: 13, lineHeight: 1.7 }}>
               <div>Valor establecido <strong>"llave en mano"</strong></div>
               {editingHeader ? (
@@ -2148,6 +2265,7 @@ export default function QuoteView() {
               )}
               <div>UF al día: {fmt(liveUf)}</div>
             </div>
+            )}
             <div className="header-meta" style={{ flexShrink: 0, textAlign: "right", fontSize: 13, lineHeight: 1.8 }}>
               <div><strong>Fecha:</strong> {fmtDate(quote.createdAt)}</div>
               {editingHeader ? (
@@ -2181,17 +2299,72 @@ export default function QuoteView() {
         {/* Body — identical to PDF */}
         <div className="body-inner" style={{ padding: "48px 44px" }}>
 
+          {formProyecto && (
+            <div className="no-print" style={{ background: P.card, border: `2px solid ${P.accent}`, borderRadius: 10, padding: "16px 18px", marginBottom: 24, fontFamily: font }}>
+              <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: "0.08em", color: P.accent, marginBottom: 12 }}>EDITAR PRESUPUESTO</div>
+              {[
+                ["titulo", "Proyecto (título)"],
+                ["cliente", "Cliente"],
+                ["ubicacion", "Ubicación (vacío = no se muestra)"],
+                ["construccion", "Construcción"],
+                ["arquitecto", "Arquitecto"],
+                ...(adic ? [] : [["desc1", "Descripción — línea 1"], ["desc2", "Descripción — línea 2"]]),
+              ].map(([k, label]) => (
+                <label key={k} style={{ display: "block", marginBottom: 10 }}>
+                  <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: P.textMuted, marginBottom: 3 }}>{label}</span>
+                  <input
+                    value={formProyecto[k]}
+                    onChange={(e) => setFormProyecto({ ...formProyecto, [k]: e.target.value })}
+                    style={{ width: "100%", padding: "8px 10px", fontSize: 13, border: `1px solid ${P.border}`, borderRadius: 8, fontFamily: font, boxSizing: "border-box", background: P.inputBg, color: P.text }}
+                  />
+                </label>
+              ))}
+              <div style={{ display: "flex", gap: 10 }}>
+                {[
+                  ...(adic ? [] : [["cantidad", "Cantidad", 1], ["precioTabla", "Precio neto (tabla)", 2]]),
+                  ["precioOferta", "Precio oferta (neto)", 2],
+                ].map(([k, label, flex]) => (
+                  <label key={k} style={{ display: "block", marginBottom: 10, flex }}>
+                    <span style={{ display: "block", fontSize: 11, fontWeight: 700, color: P.textMuted, marginBottom: 3 }}>{label}</span>
+                    <input
+                      value={formProyecto[k]}
+                      inputMode={k === "cantidad" ? "text" : "numeric"}
+                      onChange={(e) => setFormProyecto({ ...formProyecto, [k]: k === "cantidad" ? e.target.value : montoTexto(leerMonto(e.target.value)) })}
+                      style={{ width: "100%", padding: "8px 10px", fontSize: 13, fontWeight: 700, border: `1px solid ${P.border}`, borderRadius: 8, fontFamily: font, boxSizing: "border-box", background: P.inputBg, color: P.text, textAlign: k === "cantidad" ? "center" : "right" }}
+                    />
+                  </label>
+                ))}
+              </div>
+              <div style={{ fontSize: 11, color: P.textDim, marginBottom: 12, lineHeight: 1.5 }}>
+                El precio oferta es el precio de la cotización: también cambia el contrato, la ganancia y el margen.
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button onClick={() => setFormProyecto(null)} style={{ background: "transparent", border: `1px solid ${P.border}`, color: P.textMuted, padding: "8px 14px", borderRadius: 8, cursor: "pointer", fontSize: 12, fontFamily: font, fontWeight: 700 }}>Cancelar</button>
+                {quote.presupuestoEdit && Object.keys(quote.presupuestoEdit).length > 0 && (
+                  <button onClick={restaurarProyecto} style={{ background: "transparent", border: `1px solid ${P.warn}`, color: P.warn, padding: "8px 14px", borderRadius: 8, cursor: "pointer", fontSize: 12, fontFamily: font, fontWeight: 700 }}>Restaurar textos calculados</button>
+                )}
+                <div style={{ flex: 1 }} />
+                <button onClick={saveProyectoEdit} style={{ background: P.success, border: "none", color: "#fff", padding: "8px 18px", borderRadius: 8, cursor: "pointer", fontSize: 12, fontFamily: font, fontWeight: 700 }}>Guardar</button>
+              </div>
+            </div>
+          )}
+
           {/* PROYECTO */}
-          <div className="reveal" style={{ marginBottom: 0 }}>
-            <div className="project-row" style={{ marginBottom: 14 }}>
+          <div className="reveal" style={{ marginBottom: 0, position: "relative" }}>
+            {!isShared && !formProyecto && (
+              <button className="no-print" onClick={openProyectoEdit} style={{ position: "absolute", top: -6, right: 0, background: "transparent", border: `1px solid ${B.border}`, color: B.gray, padding: "4px 12px", borderRadius: 6, cursor: "pointer", fontSize: 11, fontFamily: font, fontWeight: 600 }}>
+                Editar
+              </button>
+            )}
+            <div className="project-row" style={{ marginBottom: 14, paddingRight: isShared ? 0 : 70 }}>
               <span style={{ fontSize: 12, letterSpacing: "0.1em", fontWeight: 800 }}>PROYECTO: &nbsp;&nbsp;</span>
-              <span className="project-title" style={{ fontSize: "clamp(14px, 4vw, 21px)", fontWeight: 900, letterSpacing: "-0.01em", wordBreak: "break-word" }}>{info.title}</span>
+              <span className="project-title" style={{ fontSize: "clamp(14px, 4vw, 21px)", fontWeight: 900, letterSpacing: "-0.01em", wordBreak: "break-word" }}>{tx.titulo}</span>
             </div>
             <div className="project-details" style={{ fontSize: 14, color: "#444", lineHeight: 1.9 }}>
               <div><strong>Cliente:</strong> {quote.client.name}</div>
-              {clientLocation && <div><strong>Ubicación:</strong> {clientLocation}</div>}
-              <div><strong>Construcción:</strong> Homy Nest Studio</div>
-              <div><strong>Arquitecto:</strong> Cristóbal Letelier G. — Patente 3-4240</div>
+              {tx.ubicacion && <div><strong>Ubicación:</strong> {tx.ubicacion}</div>}
+              <div><strong>Construcción:</strong> {tx.construccion}</div>
+              <div><strong>Arquitecto:</strong> {tx.arquitecto}</div>
             </div>
           </div>
 
@@ -2209,14 +2382,22 @@ export default function QuoteView() {
                 </tr>
               </thead>
               <tbody>
+                {adic ? (quote.partidas || []).map((pa, i) => (
+                  <tr key={i} style={{ borderBottom: `1px solid ${B.border}` }}>
+                    <td style={{ padding: "12px 8px", fontSize: 14, lineHeight: 1.5, whiteSpace: "pre-line" }}>{pa.nombre}</td>
+                    <td className="td-qty" style={{ padding: "12px 8px", textAlign: "center", fontSize: 14 }}>{`${String(pa.cantidad).replace(".", ",")} ${pa.unidad || ""}`.trim()}</td>
+                    <td className="td-price" style={{ padding: "12px 8px", textAlign: "right", fontSize: 14, whiteSpace: "nowrap" }}>{fmt(Math.round((pa.cantidad || 0) * (pa.precioUnit || 0)))}</td>
+                  </tr>
+                )) : (
                 <tr>
                   <td style={{ padding: "16px 8px", fontSize: 14, lineHeight: 1.6 }}>
-                    {descLabel} de <strong>{quote.mt2} m²</strong> ({info.dims})<br />
-                    ({info.prog})
+                    <span dangerouslySetInnerHTML={{ __html: descHTML(tx.desc1) }} /><br />
+                    {tx.desc2}
                   </td>
-                  <td className="td-qty" style={{ padding: "16px 8px", textAlign: "center", fontSize: 14 }}>1</td>
-                  <td className="td-price" style={{ padding: "16px 8px", textAlign: "right", fontSize: 14, whiteSpace: "nowrap" }}>{fmt(info.precioTabla)}</td>
+                  <td className="td-qty" style={{ padding: "16px 8px", textAlign: "center", fontSize: 14 }}>{tx.cantidad}</td>
+                  <td className="td-price" style={{ padding: "16px 8px", textAlign: "right", fontSize: 14, whiteSpace: "nowrap" }}>{fmt(tx.precioTabla)}</td>
                 </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -2291,7 +2472,7 @@ export default function QuoteView() {
           ) : null}
 
           {/* Logistics (if any) */}
-          {quote.comuna && (
+          {quote.comuna && !adic && (
             <div className="reveal logistics-box" style={{ marginBottom: 32, padding: "16px 18px", border: `1.5px dashed ${B.darkGreen}`, borderRadius: 10, background: B.cream }}>
               <div className="section-label" style={{ fontSize: 11, letterSpacing: "0.14em", color: B.darkGreen, fontWeight: 800, marginBottom: 10, textTransform: "uppercase" }}>Logística — {quote.comuna.nombre}, {quote.comuna.region}</div>
               <div style={{ fontSize: 13, lineHeight: 1.7 }}>
@@ -2327,7 +2508,7 @@ export default function QuoteView() {
           )}
 
           {/* Links: EETT, Plano, Galería, Contrato */}
-          <div className="reveal" style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 32, marginBottom: 8, alignItems: "center" }}>
+          <div className="reveal" style={{ display: adic ? "none" : "flex", flexDirection: "column", gap: 10, marginTop: 32, marginBottom: 8, alignItems: "center" }}>
             <button
               onClick={() => { setSection("eett"); window.scrollTo({ top: document.querySelector(".quote-doc")?.offsetTop - 20, behavior: "smooth" }); }}
               style={{
@@ -2402,6 +2583,25 @@ export default function QuoteView() {
                   <line x1="16" y1="13" x2="8" y2="13" />
                 </svg>
                 Generar Contrato
+              </button>
+            )}
+            {isShared && quote.contratoVisible && (
+              <button
+                onClick={() => { setContractGenerated(true); setSection("contrato"); window.scrollTo({ top: document.querySelector(".quote-doc")?.offsetTop - 20, behavior: "smooth" }); }}
+                style={{
+                  display: "inline-flex", alignItems: "center", gap: 10, width: "100%", justifyContent: "center",
+                  background: "#A67C52", color: "#fff", border: "none",
+                  padding: "14px 28px", borderRadius: 8, fontSize: 14, fontWeight: 700,
+                  fontFamily: font, letterSpacing: "0.02em", boxSizing: "border-box",
+                  boxShadow: "0 2px 8px rgba(166,124,82,.25)", cursor: "pointer",
+                }}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                  <line x1="16" y1="13" x2="8" y2="13" />
+                </svg>
+                Ver Contrato
               </button>
             )}
           </div>
@@ -2589,7 +2789,7 @@ export default function QuoteView() {
           exit={{ opacity: 0, x: 20 }}
           transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
         >
-          {!contractGenerated ? (
+          {!contractGenerated && !isShared ? (
             <div style={{ background: P.card, borderRadius: 12, padding: "28px 24px", boxShadow: P.shadowMd, border: `1px solid ${P.border}` }}>
               <div style={{ fontSize: 11, letterSpacing: "0.14em", color: B.darkGreen, fontWeight: 800, marginBottom: 20, textTransform: "uppercase", textAlign: "center" }}>
                 Datos del Cliente para Contrato
@@ -2706,7 +2906,21 @@ export default function QuoteView() {
       {/* ═══════════ ACCIONES (al final) ═══════════ */}
       {!isShared && (
       <div className="no-print" style={{ marginTop: 32, display: "flex", flexDirection: "column", gap: 8 }}>
-        <button
+        {adic && (
+          <button
+            onClick={agregarAdicionalAProyecto}
+            style={{
+              width: "100%", background: B.darkGreen, border: "none", color: "#fff", padding: "12px 16px", borderRadius: 10,
+              cursor: "pointer", fontSize: 14, fontFamily: font, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+            }}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="7" width="18" height="13" rx="2" /><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+            </svg>
+            Agregar a proyectos cerrados
+          </button>
+        )}
+        {!adic && <button
           onClick={sendToProjects}
           disabled={sendingProject}
           style={{
@@ -2724,8 +2938,8 @@ export default function QuoteView() {
             : quote.projectSyncedAt
               ? (quote.updatedAt || 0) > quote.projectSyncedAt ? "Actualizar en Proyectos (nueva versión)" : "Ver en Proyectos"
               : contratoCompleto ? "Enviar a Proyectos" : "Enviar a Proyectos (falta completar contrato)"}
-        </button>
-        {quote.status === "listo" && (
+        </button>}
+        {quote.status === "listo" && !adic && (
           <button
             onClick={exportToSheets}
             disabled={exporting}
@@ -2749,12 +2963,20 @@ export default function QuoteView() {
           Enviar por WhatsApp{quote.client.phone ? ` — ${quote.client.phone}` : ""}
         </button>
 
-        <button onClick={shareEmail} disabled={sendingEmail} style={{ width: "100%", background: "#4A90D9", border: "none", color: "#fff", padding: "12px 16px", borderRadius: 10, cursor: sendingEmail ? "wait" : "pointer", fontSize: 14, fontFamily: font, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, opacity: sendingEmail ? 0.7 : 1, transition: "opacity .2s" }}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-          </svg>
-          {sendingEmail ? "Creando borrador en Gmail..." : `Enviar por Email${quote.client.email ? ` — ${quote.client.email}` : ""}`}
-        </button>
+        {(() => {
+          // En la pantalla del contrato, el mail lleva presupuesto + contrato.
+          const conContrato = section === "contrato" && contractGenerated;
+          const enviando = conContrato ? sendingFullEmail : sendingEmail;
+          const texto = conContrato ? "Enviar presupuesto y contrato por Email" : "Enviar presupuesto por Email";
+          return (
+            <button onClick={conContrato ? shareFullEmail : shareEmail} disabled={enviando} style={{ width: "100%", background: "#4A90D9", border: "none", color: "#fff", padding: "12px 16px", borderRadius: 10, cursor: enviando ? "wait" : "pointer", fontSize: 14, fontFamily: font, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, opacity: enviando ? 0.7 : 1, transition: "opacity .2s" }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+              </svg>
+              {enviando ? "Creando borrador en Gmail..." : `${texto}${quote.client.email ? ` — ${quote.client.email}` : ""}`}
+            </button>
+          );
+        })()}
 
         <button onClick={shareNative} style={{ width: "100%", background: P.accent, color: "#FFFFFF", border: "none", padding: "12px 16px", borderRadius: 10, cursor: "pointer", fontSize: 14, fontFamily: font, fontWeight: 700, transition: "all .15s", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
