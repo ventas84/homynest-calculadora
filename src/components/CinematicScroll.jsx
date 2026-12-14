@@ -32,14 +32,7 @@ function getChapters(quote) {
       poster: posters[1],
       description: "Fabricación en taller con materiales de primera calidad. Control total del proceso constructivo.",
     },
-    {
-      id: "03",
-      title: "Entrega",
-      subtitle: "Llave en mano",
-      videoUrl: "/videos/chapter3.mp4",
-      poster: posters[2],
-      description: "Tu casa lista para habitar. Instalación completa en terreno, con fundaciones y terminaciones.",
-    },
+    // Sin tercer capítulo ("Entrega"): el usuario pidió que no salga la tercera imagen de fondo.
   ];
 }
 
